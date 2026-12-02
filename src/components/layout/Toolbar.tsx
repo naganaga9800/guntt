@@ -29,6 +29,7 @@ import {
   RotateCcw,
   Rows3,
   Search,
+  SlidersHorizontal,
   Trash2,
   X,
   Zap,
@@ -73,7 +74,11 @@ export const Toolbar: React.FC = () => {
   const requestScrollToToday = useUiStore((s) => s.requestScrollToToday);
   const pushToast = useUiStore((s) => s.pushToast);
 
-  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const [mobilePanel, setMobilePanel] = useState<'none' | 'filter' | 'options'>('none');
+
+  const toggleMobilePanel = (panel: 'filter' | 'options') => {
+    setMobilePanel((cur) => (cur === panel ? 'none' : panel));
+  };
 
   const members = currentProject?.members ?? [];
   const autoSchedule = currentProject?.settings.autoSchedule ?? true;
@@ -140,16 +145,38 @@ export const Toolbar: React.FC = () => {
           </Tooltip>
 
           {/* Mobile Filter Toggle */}
-          <IconButton
-            display={{ base: 'inline-flex', md: 'none' }}
-            size="xs"
-            variant={mobileToolsOpen || filtering ? 'subtle' : 'outline'}
-            colorScheme={mobileToolsOpen || filtering ? 'indigo' : undefined}
-            bg={mobileToolsOpen || filtering ? undefined : 'bg'}
-            aria-label="検索・フィルタ・表示オプション"
-            onClick={() => setMobileToolsOpen((o) => !o)}
-            icon={<Filter size={14} />}
-          />
+          <Tooltip content="検索・絞り込みフィルタ">
+            <IconButton
+              display={{ base: 'inline-flex', md: 'none' }}
+              size="xs"
+              variant={mobilePanel === 'filter' || filtering ? 'subtle' : 'outline'}
+              colorScheme={mobilePanel === 'filter' || filtering ? 'indigo' : undefined}
+              bg={mobilePanel === 'filter' || filtering ? undefined : 'bg'}
+              aria-label="検索・絞り込みフィルタ"
+              onClick={() => toggleMobilePanel('filter')}
+              icon={<Filter size={14} />}
+            />
+          </Tooltip>
+
+          {/* Mobile Chart Options Toggle (CP / Dependencies / Auto-schedule / Milestone) */}
+          <Tooltip content="表示・チャートオプション">
+            <IconButton
+              display={{ base: 'inline-flex', md: 'none' }}
+              size="xs"
+              variant={mobilePanel === 'options' || showCriticalPath ? 'subtle' : 'outline'}
+              colorScheme={
+                mobilePanel === 'options'
+                  ? 'indigo'
+                  : showCriticalPath
+                    ? 'rose'
+                    : undefined
+              }
+              bg={mobilePanel === 'options' || showCriticalPath ? undefined : 'bg'}
+              aria-label="表示・チャートオプション"
+              onClick={() => toggleMobilePanel('options')}
+              icon={<SlidersHorizontal size={14} />}
+            />
+          </Tooltip>
 
           {/* Bulk Action Bar */}
           {selectedTaskIds.length >= 2 && (
@@ -414,9 +441,10 @@ export const Toolbar: React.FC = () => {
         </HStack>
       </Flex>
 
-      {/* Collapsible Mobile Filter & Options */}
+      {/* Collapsible Mobile Panels (Filter / Chart Options separated) */}
       <Box display={{ base: 'block', md: 'none' }}>
-        <Collapse open={mobileToolsOpen}>
+        {/* Filter Panel */}
+        <Collapse open={mobilePanel === 'filter'}>
           <VStack
             gap="2"
             px="2.5"
@@ -485,7 +513,23 @@ export const Toolbar: React.FC = () => {
                 <NativeSelect.Option value="overdue">期限超過</NativeSelect.Option>
               </NativeSelect.Root>
             </Grid>
+          </VStack>
+        </Collapse>
 
+        {/* Chart & Schedule Options Panel */}
+        <Collapse open={mobilePanel === 'options'}>
+          <VStack
+            gap="2"
+            px="2.5"
+            pb="2.5"
+            pt="1.5"
+            borderTopWidth="1px"
+            borderColor="border.subtle"
+            align="stretch"
+          >
+            <Text fontSize="11px" fontWeight="semibold" color="fg.muted">
+              表示・スケジュール操作
+            </Text>
             <HStack gap="1.5" flexWrap="wrap">
               <Button
                 size="xs"
@@ -513,7 +557,15 @@ export const Toolbar: React.FC = () => {
                 colorScheme={autoSchedule ? 'emerald' : undefined}
                 bg={autoSchedule ? undefined : 'bg'}
                 startIcon={<Zap size={13} />}
-                onClick={() => updateProjectSettings({ autoSchedule: !autoSchedule })}
+                onClick={() => {
+                  updateProjectSettings({ autoSchedule: !autoSchedule });
+                  pushToast(
+                    !autoSchedule
+                      ? '自動スケジュール連動を ON にしました'
+                      : '自動スケジュール連動を OFF にしました（違反矢印を警告表示）',
+                    'info'
+                  );
+                }}
               >
                 自動連動
               </Button>
@@ -522,9 +574,23 @@ export const Toolbar: React.FC = () => {
                 variant="outline"
                 bg="bg"
                 startIcon={<Diamond size={13} color="#f59e0b" />}
-                onClick={() => handleQuickAdd('milestone', true)}
+                onClick={() => {
+                  setMobilePanel('none');
+                  handleQuickAdd('milestone', true);
+                }}
               >
                 + マイルストーン
+              </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                bg="bg"
+                startIcon={
+                  density === 'comfortable' ? <ListCollapse size={13} /> : <Rows3 size={13} />
+                }
+                onClick={() => setDensity(density === 'comfortable' ? 'compact' : 'comfortable')}
+              >
+                {density === 'comfortable' ? 'コンパクト表示' : '標準行高'}
               </Button>
             </HStack>
           </VStack>
