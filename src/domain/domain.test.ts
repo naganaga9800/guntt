@@ -1,0 +1,210 @@
+import { describe, expect, it } from 'vitest';
+import {
+  addDaysISO,
+  countWorkingDays,
+  diffDaysISO,
+  endDateFromWorkingDuration,
+  getDayOfWeek,
+  isValidISODate,
+  toDayIndex,
+  fromDayIndex,
+} from './dateUtils';
+import { getJapaneseHolidayName, isJapaneseHoliday } from './calendar';
+import { buildComputedRows, computeRollups, getDescendantIds } from './wbs';
+import { cascadeSchedule, findViolatedDependencyIds, wouldCreateCycle } from './scheduler';
+import { calculateCriticalPath } from './criticalPath';
+import { DEFAULT_PROJECT_SETTINGS, type Dependency, type FilterState, type Task } from './types';
+
+const defaultFilter: FilterState = {
+  search: '',
+  assigneeId: 'all',
+  status: 'all',
+  onlyCritical: false,
+};
+
+describe('dateUtils & calendar', () => {
+  it('roundtrips dayIndex accurately across leap years', () => {
+    const dates = ['2024-02-28', '2024-02-29', '2024-03-01', '2026-12-31', '2027-01-01'];
+    for (const d of dates) {
+      expect(isValidISODate(d)).toBe(true);
+      expect(fromDayIndex(toDayIndex(d))).toBe(d);
+    }
+    expect(isValidISODate('2025-02-29')).toBe(false);
+    expect(diffDaysISO('2024-02-28', '2024-03-01')).toBe(2);
+    expect(addDaysISO('2026-12-31', 1)).toBe('2027-01-01');
+  });
+
+  it('detects Japanese holidays including substitute holidays', () => {
+    expect(getJapaneseHolidayName('2026-01-01')).toBe('元日');
+    expect(getJapaneseHolidayName('2026-05-05')).toBe('こどもの日');
+    // 2026-05-03 は日曜なので 2026-05-06 が振替休日になる
+    expect(getDayOfWeek('2026-05-03')).toBe(0);
+    expect(isJapaneseHoliday('2026-05-06')).toBe(true);
+    expect(getJapaneseHolidayName('2026-05-06')).toBe('振替休日');
+  });
+
+  it('counts working days excluding weekends and holidays', () => {
+    // 2026-05-01(金) 〜 2026-05-07(木): 5/1(稼働), 5/2(土), 5/3(日祝), 5/4(祝), 5/5(祝), 5/6(振替), 5/7(稼働) => 2営業日
+    expect(countWorkingDays('2026-05-01', '2026-05-07', DEFAULT_PROJECT_SETTINGS)).toBe(2);
+    expect(endDateFromWorkingDuration('2026-05-01', 2, DEFAULT_PROJECT_SETTINGS)).toBe('2026-05-07');
+  });
+});
+
+describe('WBS rollup & hierarchy', () => {
+  const tasks: Task[] = [
+    {
+      id: 'p1',
+      projectId: 'p',
+      parentId: null,
+      order: 0,
+      type: 'summary',
+      title: 'Parent',
+      startDate: '2026-06-01',
+      endDate: '2026-06-01',
+      progress: 0,
+      assigneeIds: [],
+      notes: '',
+      collapsed: false,
+    },
+    {
+      id: 'c1',
+      projectId: 'p',
+      parentId: 'p1',
+      order: 0,
+      type: 'task',
+      title: 'Child 1',
+      startDate: '2026-06-01',
+      endDate: '2026-06-02', // 2 days, 100%
+      progress: 100,
+      assigneeIds: ['u1'],
+      notes: '',
+      collapsed: false,
+    },
+    {
+      id: 'c2',
+      projectId: 'p',
+      parentId: 'p1',
+      order: 1,
+      type: 'task',
+      title: 'Child 2',
+      startDate: '2026-06-03',
+      endDate: '2026-06-08', // 6 days, 0%
+      progress: 0,
+      assigneeIds: ['u2'],
+      notes: '',
+      collapsed: false,
+    },
+  ];
+
+  it('rolls up start, end, and weighted progress to parent', () => {
+    const rollups = computeRollups(tasks);
+    const p1 = rollups.get('p1')!;
+    expect(p1.hasChildren).toBe(true);
+    expect(p1.startDate).toBe('2026-06-01');
+    expect(p1.endDate).toBe('2026-06-08');
+    // (2*100 + 6*0) / 8 = 25%
+    expect(p1.progress).toBe(25);
+    expect(getDescendantIds(tasks, 'p1')).toEqual(new Set(['c1', 'c2']));
+  });
+
+  it('keeps parent context rows when filtering', () => {
+    const crit = calculateCriticalPath(tasks, [], DEFAULT_PROJECT_SETTINGS);
+    const rows = buildComputedRows(
+      tasks,
+      { ...defaultFilter, assigneeId: 'u2' },
+      crit,
+      DEFAULT_PROJECT_SETTINGS,
+      '2026-06-05'
+    );
+    expect(rows.map((r) => r.task.id)).toEqual(['p1', 'c2']);
+    expect(rows[0].isAncestorOnly).toBe(true);
+    expect(rows[1].isAncestorOnly).toBe(false);
+    expect(rows[1].wbsNumber).toBe('1.2');
+  });
+});
+
+describe('scheduler & critical path', () => {
+  const baseTasks: Task[] = [
+    {
+      id: 'A',
+      projectId: 'p',
+      parentId: null,
+      order: 0,
+      type: 'task',
+      title: 'Task A',
+      startDate: '2026-06-01',
+      endDate: '2026-06-03', // 3 days
+      progress: 0,
+      assigneeIds: [],
+      notes: '',
+      collapsed: false,
+    },
+    {
+      id: 'B',
+      projectId: 'p',
+      parentId: null,
+      order: 1,
+      type: 'task',
+      title: 'Task B',
+      startDate: '2026-06-04',
+      endDate: '2026-06-08', // 5 days (with weekend)
+      progress: 0,
+      assigneeIds: [],
+      notes: '',
+      collapsed: false,
+    },
+    {
+      id: 'C',
+      projectId: 'p',
+      parentId: null,
+      order: 2,
+      type: 'task',
+      title: 'Task C (short parallel)',
+      startDate: '2026-06-01',
+      endDate: '2026-06-02', // 2 days
+      progress: 0,
+      assigneeIds: [],
+      notes: '',
+      collapsed: false,
+    },
+  ];
+
+  const deps: Dependency[] = [
+    { id: 'd1', projectId: 'p', fromTaskId: 'A', toTaskId: 'B', type: 'FS', lagDays: 0 },
+  ];
+
+  it('detects dependency cycles accurately', () => {
+    expect(wouldCreateCycle(deps, 'B', 'A')).toBe(true);
+    expect(wouldCreateCycle(deps, 'A', 'A')).toBe(true);
+    expect(wouldCreateCycle(deps, 'B', 'C')).toBe(false);
+  });
+
+  it('cascades successor tasks when predecessor shifts later', () => {
+    const moved = baseTasks.map((t) =>
+      t.id === 'A' ? { ...t, startDate: '2026-06-03', endDate: '2026-06-05' } : t
+    );
+    const settings = { ...DEFAULT_PROJECT_SETTINGS, workdays: [0, 1, 2, 3, 4, 5, 6] };
+    const cascaded = cascadeSchedule(moved, deps, ['A'], settings);
+    const b = cascaded.find((t) => t.id === 'B')!;
+    expect(b.startDate).toBe('2026-06-06');
+    expect(b.endDate).toBe('2026-06-10');
+  });
+
+  it('identifies violated dependencies when autoSchedule is off', () => {
+    const overlap = baseTasks.map((t) =>
+      t.id === 'B' ? { ...t, startDate: '2026-06-02', endDate: '2026-06-04' } : t
+    );
+    const settings = { ...DEFAULT_PROJECT_SETTINGS, workdays: [0, 1, 2, 3, 4, 5, 6] };
+    const violated = findViolatedDependencyIds(overlap, deps, settings);
+    expect(violated.has('d1')).toBe(true);
+  });
+
+  it('computes critical path correctly', () => {
+    const settings = { ...DEFAULT_PROJECT_SETTINGS, workdays: [0, 1, 2, 3, 4, 5, 6] };
+    const cpm = calculateCriticalPath(baseTasks, deps, settings);
+    expect(cpm.criticalTaskIds.has('A')).toBe(true);
+    expect(cpm.criticalTaskIds.has('B')).toBe(true);
+    expect(cpm.criticalTaskIds.has('C')).toBe(false);
+    expect(cpm.criticalDependencyIds.has('d1')).toBe(true);
+  });
+});
