@@ -23,6 +23,7 @@ interface WbsTableProps {
   onScroll: () => void;
   scrollTop: number;
   viewportHeight: number;
+  compactMobileSplit?: boolean;
 }
 
 type DropPosition = 'before' | 'inside' | 'after';
@@ -34,6 +35,7 @@ export const WbsTable: React.FC<WbsTableProps> = ({
   onScroll,
   scrollTop,
   viewportHeight,
+  compactMobileSplit = false,
 }) => {
   const currentProject = useProjectStore((s) => s.currentProject);
   const addTask = useProjectStore((s) => s.addTask);
@@ -138,27 +140,29 @@ export const WbsTable: React.FC<WbsTableProps> = ({
     <div className="flex flex-col h-full bg-white dark:bg-slate-950 select-none">
       {/* Sticky Column Header (height = 52px to match Timeline 2-tier header) */}
       <div className="h-[52px] shrink-0 flex items-center border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/90 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-        <div className="w-6 shrink-0 flex items-center justify-center">
-          <button
-            type="button"
-            onClick={() => setAllCollapsed(anyExpanded)}
-            title={anyExpanded ? 'すべて折りたたむ' : 'すべて展開'}
-            className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-          >
-            {anyExpanded ? (
-              <ChevronsDownUp className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronsUpDown className="w-3.5 h-3.5" />
-            )}
-          </button>
-        </div>
-        <div className="w-11 shrink-0 px-1 text-center">WBS</div>
-        <div className="flex-1 min-w-[140px] px-2">タスク名</div>
-        <div className="w-20 shrink-0 px-1.5 hidden sm:block">担当</div>
-        <div className="w-[74px] shrink-0 px-1 text-center hidden md:block">開始</div>
-        <div className="w-[74px] shrink-0 px-1 text-center hidden md:block">終了</div>
-        <div className="w-12 shrink-0 px-1 text-right hidden lg:block">営業日</div>
-        <div className="w-16 shrink-0 px-2 text-right">進捗</div>
+        {!compactMobileSplit && (
+          <div className="w-6 shrink-0 flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => setAllCollapsed(anyExpanded)}
+              title={anyExpanded ? 'すべて折りたたむ' : 'すべて展開'}
+              className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            >
+              {anyExpanded ? (
+                <ChevronsDownUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronsUpDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
+        )}
+        {!compactMobileSplit && <div className="w-11 shrink-0 px-1 text-center">WBS</div>}
+        <div className="flex-1 min-w-0 px-2 truncate">タスク名</div>
+        {!compactMobileSplit && <div className="w-20 shrink-0 px-1.5 hidden sm:block">担当</div>}
+        {!compactMobileSplit && <div className="w-[74px] shrink-0 px-1 text-center hidden md:block">開始</div>}
+        {!compactMobileSplit && <div className="w-[74px] shrink-0 px-1 text-center hidden md:block">終了</div>}
+        {!compactMobileSplit && <div className="w-12 shrink-0 px-1 text-right hidden lg:block">営業日</div>}
+        {!compactMobileSplit && <div className="w-16 shrink-0 px-2 text-right">進捗</div>}
       </div>
 
       {/* Scrollable Body */}
@@ -214,31 +218,37 @@ export const WbsTable: React.FC<WbsTableProps> = ({
               )}
 
               {/* Drag Handle */}
-              <div
-                className="w-6 shrink-0 h-full flex items-center justify-center text-slate-300 dark:text-slate-600 group-hover:text-slate-500 cursor-grab active:cursor-grabbing"
-                title="ドラッグして並び替え・階層移動"
-              >
-                <GripVertical className="w-3.5 h-3.5" />
-              </div>
+              {!compactMobileSplit && (
+                <div
+                  className="w-6 shrink-0 h-full flex items-center justify-center text-slate-300 dark:text-slate-600 group-hover:text-slate-500 cursor-grab active:cursor-grabbing"
+                  title="ドラッグして並び替え・階層移動"
+                >
+                  <GripVertical className="w-3.5 h-3.5" />
+                </div>
+              )}
 
               {/* WBS Number */}
-              <div
-                onClick={(e) => handleRowClick(e, task.id, 'wbs')}
-                className="w-11 shrink-0 px-1 text-center font-mono text-[11px] text-slate-400 dark:text-slate-500 truncate"
-              >
-                {row.wbsNumber}
-              </div>
+              {!compactMobileSplit && (
+                <div
+                  onClick={(e) => handleRowClick(e, task.id, 'wbs')}
+                  className="w-11 shrink-0 px-1 text-center font-mono text-[11px] text-slate-400 dark:text-slate-500 truncate"
+                >
+                  {row.wbsNumber}
+                </div>
+              )}
 
               {/* Title Cell (hierarchical) */}
               <div
                 onClick={(e) => handleRowClick(e, task.id, 'title')}
                 onDoubleClick={() => setEditingCell({ taskId: task.id, column: 'title' })}
-                className={`flex-1 min-w-[140px] h-full flex items-center gap-1 pr-1 overflow-hidden ${
+                className={`flex-1 min-w-0 h-full flex items-center gap-1 pr-1 overflow-hidden ${
                   isCellFocused('title')
                     ? 'ring-2 ring-inset ring-indigo-500/80 rounded-sm'
                     : ''
                 }`}
-                style={{ paddingLeft: `${6 + row.depth * 16}px` }}
+                style={{
+                  paddingLeft: `${(compactMobileSplit ? 4 : 6) + row.depth * (compactMobileSplit ? 10 : 16)}px`,
+                }}
               >
                 {/* Collapse Toggle */}
                 {row.hasChildren ? (
@@ -304,24 +314,30 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                   />
                 )}
 
-                {/* Hover Quick Actions */}
-                <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 shrink-0 transition-opacity">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const child = addTask({ parentId: task.id });
-                      if (child) {
-                        selectTask(child.id, 'replace');
-                        setFocusedCell({ taskId: child.id, column: 'title' });
-                        setEditingCell({ taskId: child.id, column: 'title' });
-                      }
-                    }}
-                    className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-indigo-600"
-                    title="子タスクを追加"
-                  >
-                    <Plus className="w-3 h-3" />
-                  </button>
+                {/* Hover / Selected Quick Actions */}
+                <div
+                  className={`${
+                    isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                  } flex items-center gap-0.5 shrink-0 transition-opacity`}
+                >
+                  {!compactMobileSplit && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const child = addTask({ parentId: task.id });
+                        if (child) {
+                          selectTask(child.id, 'replace');
+                          setFocusedCell({ taskId: child.id, column: 'title' });
+                          setEditingCell({ taskId: child.id, column: 'title' });
+                        }
+                      }}
+                      className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-indigo-600"
+                      title="子タスクを追加"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={(e) => {
@@ -337,6 +353,7 @@ export const WbsTable: React.FC<WbsTableProps> = ({
               </div>
 
               {/* Assignee Cell */}
+              {!compactMobileSplit && (
               <div
                 onClick={(e) => {
                   handleRowClick(e, task.id, 'assignee');
@@ -402,8 +419,10 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                   />
                 )}
               </div>
+              )}
 
               {/* Start Date Cell */}
+              {!compactMobileSplit && (
               <div
                 onClick={(e) => {
                   handleRowClick(e, task.id, 'startDate');
@@ -435,8 +454,10 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                   formatShortDate(row.startDate)
                 )}
               </div>
+              )}
 
               {/* End Date Cell */}
+              {!compactMobileSplit && (
               <div
                 onClick={(e) => {
                   handleRowClick(e, task.id, 'endDate');
@@ -476,8 +497,10 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                   formatShortDate(row.endDate)
                 )}
               </div>
+              )}
 
               {/* Working Days Cell */}
+              {!compactMobileSplit && (
               <div
                 onClick={(e) => handleRowClick(e, task.id, 'duration')}
                 className="w-12 shrink-0 px-1.5 text-right font-mono text-[11px] text-slate-500 dark:text-slate-400 hidden lg:block"
@@ -485,8 +508,10 @@ export const WbsTable: React.FC<WbsTableProps> = ({
               >
                 {isMilestone ? '0日' : `${row.workingDays}日`}
               </div>
+              )}
 
               {/* Progress Cell */}
+              {!compactMobileSplit && (
               <div
                 onClick={(e) => {
                   handleRowClick(e, task.id, 'progress');
@@ -530,6 +555,7 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                   </>
                 )}
               </div>
+              )}
             </div>
           );
         })}
@@ -547,7 +573,7 @@ export const WbsTable: React.FC<WbsTableProps> = ({
             type="text"
             value={quickTitle}
             onChange={(e) => setQuickTitle(e.target.value)}
-            placeholder="新しいタスク名を入力して Enter..."
+            placeholder={compactMobileSplit ? 'タスクを追加...' : '新しいタスク名を入力して Enter...'}
             className="flex-1 bg-transparent text-xs text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none"
           />
           {quickTitle.trim() && (

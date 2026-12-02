@@ -77,25 +77,26 @@ src/
 │   ├── exportRenderer.ts           # 全域ベクターSVG生成 → SVG / 高解像度PNG / PDF印刷出力
 │   └── io.test.ts                  # JSON / CSV 往復テスト（2テスト）
 ├── hooks/
-│   └── useKeyboardNavigation.ts    # スプレッドシート級キーボードショートカット制御
+│   ├── useKeyboardNavigation.ts    # スプレッドシート級キーボードショートカット制御
+│   └── useIsMobile.ts              # 768px 未満のモバイルブレークポイント判定
 ├── components/
 │   ├── layout/
 │   │   ├── TopBar.tsx              # プロジェクト切替・保存状態・Undo/Redo・基準線・テーマ切替
-│   │   ├── Toolbar.tsx             # 追加・複数選択一括操作・検索/フィルタ・ズーム・各種トグル
-│   │   ├── StatusBar.tsx           # 進捗サマリー・期限超過・依存違反・CP期間表示
+│   │   ├── Toolbar.tsx             # 追加・複数選択一括操作・検索/フィルタ（モバイル折りたたみ対応）・ズーム
+│   │   ├── StatusBar.tsx           # 進捗サマリー・期限超過・依存違反・CP期間表示（デスクトップ）
 │   │   └── ToastContainer.tsx      # Undoアクション付きトースト通知
 │   ├── wbs/
-│   │   └── WbsTable.tsx            # 仮想スクロールWBSテーブル・インライン編集・行D&D
+│   │   └── WbsTable.tsx            # 仮想スクロールWBSテーブル・インライン編集・行D&D・モバイル分割コンパクト表示
 │   ├── timeline/
-│   │   └── GanttTimeline.tsx       # 2段ヘッダー・縦横仮想化・バー操作・SVG依存線
+│   │   └── GanttTimeline.tsx       # 2段ヘッダー・縦横仮想化・バー操作・SVG依存線・タッチ誤操作防止
 │   ├── inspector/
-│   │   └── TaskInspectorDrawer.tsx # 右スライドイン詳細パネル（メモ・依存関係管理）
+│   │   └── TaskInspectorDrawer.tsx # 右スライドイン詳細パネル（モバイルでは全画面シート表示）
 │   └── modals/
 │       ├── ProjectSettingsModal.tsx# プロジェクト基本情報・稼働曜日・祝日・メンバー・基準線設定
 │       ├── ImportExportModal.tsx   # PNG/SVG/PDF/JSON/CSV 出力 & JSON/CSV 取込
 │       ├── NewProjectModal.tsx     # 新規プロジェクト作成（テンプレート選択付）
 │       └── ShortcutsModal.tsx      # ショートカット・操作ガイド一覧
-├── App.tsx                         # スプリットペイン統合・左右垂直スクロール同期
+├── App.tsx                         # スプリットペイン統合・左右垂直スクロール同期・モバイル下部ナビバー
 ├── main.tsx                        # エントリポイント
 └── index.css                       # Tailwind CSS v4 設定・カスタムスクロールバー
 ```
@@ -170,6 +171,11 @@ erDiagram
    - 両ペインのヘッダー高（`52px`）、行高（標準 `38px` / コンパクト `30px`）、下部余白を完全一致させ、相互ループ防止フラグ付きで垂直スクロールを双方向同期しています。
 3. **Undo / Redo 履歴管理**
    - `projectStore` が変更前スナップショット（`project`, `tasks`, `dependencies`）を最大 80 件の履歴スタックに保持し、一括シフト・削除・依存変更・設定変更まで一貫して元に戻せます。
+4. **モバイル / レスポンシブ & タッチ操作設計**
+   - `useIsMobile`（`max-width: 767px`）によりスマホ幅を検知し、画面下部のナビバーで `split`（左に幅 42% のコンパクトなタスク名列＋右にタイムライン）/ `list`（WBS 全画面）/ `timeline`（タイムライン全画面）の 3 モードを切り替えます。
+   - タスク詳細ドロワーはモバイル時に `fixed inset-0` の全画面シートへ自動切替し、`Toolbar` の検索・フィルタ・詳細トグルは折りたたみ式にして表示領域を確保します。
+   - タッチ入力（`pointerType === 'touch'`）ではタイムラインバーの誤ドラッグを防止してスワイプスクロールを優先し、タップ選択＋詳細シートから安全に編集できます。`100dvh` と `viewport-fit=cover` によりモバイルブラウザの動的アドレスバーにも対応しています。
+   - 開発サーバーは `vite.config.ts` で `host: '0.0.0.0'` / `allowedHosts: true` を設定しており、LAN や Tailscale（IP / MagicDNS）経由での実機検証・利用が可能です。
 
 ---
 

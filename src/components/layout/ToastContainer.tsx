@@ -11,7 +11,7 @@ export const ToastContainer: React.FC = () => {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed bottom-10 right-4 z-50 flex flex-col gap-2 max-w-sm">
+    <div className="fixed bottom-16 md:bottom-10 right-3 md:right-4 z-50 flex flex-col gap-2 max-w-[calc(100vw-24px)] sm:max-w-sm">
       {toasts.map((toast) => (
         <div
           key={toast.id}

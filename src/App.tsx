@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Columns2, GanttChart, List, SlidersHorizontal } from 'lucide-react';
 import { DEFAULT_PROJECT_SETTINGS } from './domain/types';
 import { todayISODate } from './domain/dateUtils';
 import { buildComputedRows } from './domain/wbs';
 import { calculateCriticalPath } from './domain/criticalPath';
 import { findViolatedDependencyIds } from './domain/scheduler';
 import { useProjectStore } from './store/projectStore';
-import { DEFAULT_FILTER, useUiStore } from './store/uiStore';
+import { DEFAULT_FILTER, useUiStore, type MobileViewMode } from './store/uiStore';
 import { TopBar } from './components/layout/TopBar';
 import { Toolbar } from './components/layout/Toolbar';
 import { StatusBar } from './components/layout/StatusBar';
@@ -18,6 +19,7 @@ import { ImportExportModal } from './components/modals/ImportExportModal';
 import { NewProjectModal } from './components/modals/NewProjectModal';
 import { ShortcutsModal } from './components/modals/ShortcutsModal';
 import { useKeyboardNavigation } from './hooks/useKeyboardNavigation';
+import { useIsMobile } from './hooks/useIsMobile';
 
 export function App() {
   const init = useProjectStore((s) => s.init);
@@ -30,6 +32,12 @@ export function App() {
   const filter = useUiStore((s) => s.filter);
   const tableWidth = useUiStore((s) => s.tableWidth);
   const setTableWidth = useUiStore((s) => s.setTableWidth);
+  const mobileView = useUiStore((s) => s.mobileView);
+  const setMobileView = useUiStore((s) => s.setMobileView);
+  const selectedTaskIds = useUiStore((s) => s.selectedTaskIds);
+  const openInspector = useUiStore((s) => s.openInspector);
+
+  const isMobile = useIsMobile();
 
   const wbsScrollRef = useRef<HTMLDivElement>(null);
   const timelineScrollRef = useRef<HTMLDivElement>(null);
@@ -95,30 +103,32 @@ export function App() {
   const handleWbsScroll = () => {
     const wbsEl = wbsScrollRef.current;
     const tlEl = timelineScrollRef.current;
-    if (!wbsEl || !tlEl) return;
+    if (!wbsEl) return;
+    setScrollTop(wbsEl.scrollTop);
+    if (!tlEl) return;
     if (syncingSourceRef.current === 'timeline') {
       syncingSourceRef.current = null;
       return;
     }
     syncingSourceRef.current = 'wbs';
     tlEl.scrollTop = wbsEl.scrollTop;
-    setScrollTop(wbsEl.scrollTop);
   };
 
   const handleTimelineScroll = () => {
     const wbsEl = wbsScrollRef.current;
     const tlEl = timelineScrollRef.current;
-    if (!wbsEl || !tlEl) return;
+    if (!tlEl) return;
+    setScrollTop(tlEl.scrollTop);
+    if (!wbsEl) return;
     if (syncingSourceRef.current === 'wbs') {
       syncingSourceRef.current = null;
       return;
     }
     syncingSourceRef.current = 'timeline';
     wbsEl.scrollTop = tlEl.scrollTop;
-    setScrollTop(tlEl.scrollTop);
   };
 
-  // スプリッター幅リサイズ
+  // スプリッター幅リサイズ（PC用）
   const handleStartSplitResize = (e: React.PointerEvent) => {
     e.preventDefault();
     const startX = e.clientX;
@@ -140,62 +150,137 @@ export function App() {
 
   if (!isInitialized) {
     return (
-      <div className="h-screen flex items-center justify-center bg-white dark:bg-slate-950 text-slate-500 text-sm">
+      <div className="h-dvh flex items-center justify-center bg-white dark:bg-slate-950 text-slate-500 text-sm">
         プロジェクトを読み込んでいます...
       </div>
     );
   }
 
+  const showWbsPane = !isMobile || mobileView === 'split' || mobileView === 'list';
+  const showTimelinePane = !isMobile || mobileView === 'split' || mobileView === 'timeline';
+  const isMobileSplit = isMobile && mobileView === 'split';
+  const primarySelectedId = selectedTaskIds.length > 0 ? selectedTaskIds[selectedTaskIds.length - 1] : null;
+
   return (
-    <div className={`h-screen flex flex-col overflow-hidden bg-white dark:bg-slate-950 ${isResizingSplit ? 'no-select cursor-col-resize' : ''}`}>
+    <div
+      className={`h-dvh flex flex-col overflow-hidden bg-white dark:bg-slate-950 ${
+        isResizingSplit ? 'no-select cursor-col-resize' : ''
+      }`}
+    >
       <TopBar />
       <Toolbar />
 
       {/* Main Split Workspace */}
       <div ref={mainAreaRef} className="flex-1 flex min-h-0 overflow-hidden relative">
         {/* Left Pane: WBS Table */}
-        <div style={{ width: tableWidth }} className="shrink-0 h-full overflow-hidden">
-          <WbsTable
+        {showWbsPane && (
+          <div
+            style={
+              isMobile
+                ? mobileView === 'list'
+                  ? { width: '100%' }
+                  : undefined
+                : { width: tableWidth }
+            }
+            className={`shrink-0 h-full overflow-hidden ${
+              isMobileSplit ? 'w-[42%] min-w-[132px] max-w-[180px]' : ''
+            }`}
+          >
+            <WbsTable
+              rows={visibleRows}
+              rowHeight={rowHeight}
+              scrollContainerRef={wbsScrollRef}
+              onScroll={handleWbsScroll}
+              scrollTop={scrollTop}
+              viewportHeight={viewportHeight}
+              compactMobileSplit={isMobileSplit}
+            />
+          </div>
+        )}
+
+        {/* Resizable Split Handle (PC) / Thin Divider (Mobile Split) */}
+        {showWbsPane && showTimelinePane && (
+          isMobile ? (
+            <div className="w-px shrink-0 h-full bg-slate-200 dark:bg-slate-800" />
+          ) : (
+            <div
+              onPointerDown={handleStartSplitResize}
+              title="ドラッグしてテーブル幅を調整"
+              className="w-1.5 shrink-0 h-full cursor-col-resize bg-slate-200/80 dark:bg-slate-800 hover:bg-indigo-500 dark:hover:bg-indigo-500 transition-colors z-20"
+            />
+          )
+        )}
+
+        {/* Right Pane: Gantt Timeline */}
+        {showTimelinePane && (
+          <GanttTimeline
             rows={visibleRows}
+            dependencies={dependencies}
+            criticalDependencyIds={criticalResult.criticalDependencyIds}
+            violatedDependencyIds={violatedDependencyIds}
             rowHeight={rowHeight}
-            scrollContainerRef={wbsScrollRef}
-            onScroll={handleWbsScroll}
+            scrollContainerRef={timelineScrollRef}
+            onScroll={handleTimelineScroll}
             scrollTop={scrollTop}
             viewportHeight={viewportHeight}
           />
-        </div>
+        )}
 
-        {/* Resizable Split Handle */}
-        <div
-          onPointerDown={handleStartSplitResize}
-          title="ドラッグしてテーブル幅を調整"
-          className="w-1.5 shrink-0 h-full cursor-col-resize bg-slate-200/80 dark:bg-slate-800 hover:bg-indigo-500 dark:hover:bg-indigo-500 transition-colors z-20"
-        />
-
-        {/* Right Pane: Gantt Timeline */}
-        <GanttTimeline
-          rows={visibleRows}
-          dependencies={dependencies}
-          criticalDependencyIds={criticalResult.criticalDependencyIds}
-          violatedDependencyIds={violatedDependencyIds}
-          rowHeight={rowHeight}
-          scrollContainerRef={timelineScrollRef}
-          onScroll={handleTimelineScroll}
-          scrollTop={scrollTop}
-          viewportHeight={viewportHeight}
-        />
-
-        {/* Right Slide-in Inspector Drawer */}
+        {/* Right Slide-in Inspector Drawer (Fullscreen Sheet on Mobile) */}
         <TaskInspectorDrawer allRows={allRows} />
       </div>
 
-      <StatusBar
-        allRows={allRows}
-        visibleRows={visibleRows}
-        dependencyCount={dependencies.length}
-        violatedCount={violatedDependencyIds.size}
-        criticalResult={criticalResult}
-      />
+      {/* Desktop StatusBar */}
+      <div className="hidden md:block">
+        <StatusBar
+          allRows={allRows}
+          visibleRows={visibleRows}
+          dependencyCount={dependencies.length}
+          violatedCount={violatedDependencyIds.size}
+          criticalResult={criticalResult}
+        />
+      </div>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="表示切替"
+        className="md:hidden shrink-0 flex items-center justify-between gap-2 px-2.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 backdrop-blur-xs select-none z-30"
+      >
+        <div className="flex items-center flex-1 p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+          {(
+            [
+              { id: 'split', label: '分割', icon: Columns2 },
+              { id: 'list', label: '一覧', icon: List },
+              { id: 'timeline', label: 'チャート', icon: GanttChart },
+            ] as Array<{ id: MobileViewMode; label: string; icon: React.ComponentType<{ className?: string }> }>
+          ).map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setMobileView(id)}
+              className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg text-xs font-semibold transition ${
+                mobileView === id
+                  ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {primarySelectedId && (
+          <button
+            type="button"
+            onClick={() => openInspector(primarySelectedId)}
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold shadow-xs shrink-0"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            詳細
+          </button>
+        )}
+      </nav>
 
       {/* Modals & Toasts */}
       <ProjectSettingsModal />

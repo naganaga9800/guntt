@@ -73,7 +73,7 @@ export const TaskInspectorDrawer: React.FC<TaskInspectorDrawerProps> = ({ allRow
   };
 
   return (
-    <aside className="w-80 sm:w-96 shrink-0 h-full border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 flex flex-col shadow-xl z-30">
+    <aside className="fixed inset-0 md:static md:inset-auto w-full md:w-80 lg:w-96 shrink-0 h-full md:border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 flex flex-col shadow-xl z-50 md:z-30">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
         <div className="flex items-center gap-2 min-w-0">

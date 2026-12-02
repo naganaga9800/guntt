@@ -82,7 +82,7 @@ export const TopBar: React.FC = () => {
           <button
             type="button"
             onClick={() => setMenuOpen((o) => !o)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition max-w-[280px]"
+            className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition max-w-[140px] sm:max-w-[280px]"
           >
             <span className="truncate">{currentProject?.name ?? '読み込み中...'}</span>
             <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />

@@ -156,7 +156,8 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
     if (!hasAutoScrolledRef.current || scrollToTodayNonce > 0) {
       hasAutoScrolledRef.current = true;
       const todayX = (todayIdx - startDayIdx) * dayWidth;
-      const targetLeft = Math.max(0, todayX - Math.min(260, el.clientWidth * 0.25));
+      const margin = el.clientWidth < 500 ? Math.min(80, el.clientWidth * 0.15) : Math.min(260, el.clientWidth * 0.25);
+      const targetLeft = Math.max(0, todayX - margin);
       el.scrollTo({
         left: targetLeft,
         behavior: scrollToTodayNonce > 0 ? 'smooth' : 'auto',
@@ -584,6 +585,11 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
     const activeSelection = isSelected ? selectedTaskIds : [row.task.id];
     if (!isSelected) {
       selectTask(row.task.id, 'replace');
+    }
+
+    // タッチ操作時はスワイプスクロールを妨げないよう誤ドラッグを防止（タップ選択＋詳細ボタンで編集）
+    if (e.pointerType === 'touch') {
+      return;
     }
 
     setDragState({

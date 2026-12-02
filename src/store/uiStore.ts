@@ -9,6 +9,7 @@ import type {
 } from '../domain/types';
 
 export type ActiveModal = 'none' | 'settings' | 'io' | 'shortcuts' | 'newProject';
+export type MobileViewMode = 'split' | 'list' | 'timeline';
 
 interface UiPrefs {
   darkMode: boolean;
@@ -67,6 +68,7 @@ interface UiState {
   density: Density;
   darkMode: boolean;
   tableWidth: number;
+  mobileView: MobileViewMode;
   showCriticalPath: boolean;
   showDependencies: boolean;
   showTodayLine: boolean;
@@ -87,6 +89,7 @@ interface UiState {
   setDensity: (density: Density) => void;
   toggleDarkMode: () => void;
   setTableWidth: (width: number) => void;
+  setMobileView: (view: MobileViewMode) => void;
   toggleCriticalPath: () => void;
   toggleDependencies: () => void;
   toggleTodayLine: () => void;
@@ -129,6 +132,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   density: initialPrefs.density ?? 'comfortable',
   darkMode: initialDark,
   tableWidth: initialPrefs.tableWidth ?? 540,
+  mobileView: 'split',
   showCriticalPath: initialPrefs.showCriticalPath ?? false,
   showDependencies: initialPrefs.showDependencies ?? true,
   showTodayLine: initialPrefs.showTodayLine ?? true,
@@ -179,6 +183,8 @@ export const useUiStore = create<UiState>((set, get) => ({
     set({ tableWidth: clamped });
     persistCurrentPrefs(get());
   },
+
+  setMobileView: (mobileView) => set({ mobileView }),
 
   toggleCriticalPath: () => {
     set((s) => ({ showCriticalPath: !s.showCriticalPath }));
