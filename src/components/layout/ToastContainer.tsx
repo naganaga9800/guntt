@@ -1,4 +1,5 @@
 import React from 'react';
+import { Button, HStack, IconButton, Text, VStack } from '@yamada-ui/react';
 import { AlertCircle, CheckCircle2, Info, Undo2, X } from 'lucide-react';
 import { useUiStore } from '../../store/uiStore';
 import { useProjectStore } from '../../store/projectStore';
@@ -11,49 +12,71 @@ export const ToastContainer: React.FC = () => {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed bottom-16 md:bottom-10 right-3 md:right-4 z-50 flex flex-col gap-2 max-w-[calc(100vw-24px)] sm:max-w-sm">
+    <VStack
+      position="fixed"
+      bottom={{ base: '16', md: '10' }}
+      right={{ base: '3', md: '4' }}
+      zIndex={80}
+      gap="2"
+      maxW={{ base: 'calc(100vw - 24px)', sm: '380px' }}
+      align="stretch"
+    >
       {toasts.map((toast) => (
-        <div
+        <HStack
           key={toast.id}
-          className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-slate-900 dark:bg-slate-800 text-white shadow-xl border border-slate-700/80 text-xs"
+          gap="2.5"
+          px="3.5"
+          py="2.5"
+          rounded="xl"
+          bg="bg.contrast"
+          color="fg.contrast"
+          shadow="xl"
+          borderWidth="1px"
+          borderColor="border.emphasized"
+          fontSize="xs"
         >
           {toast.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <CheckCircle2 size={16} color="#34d399" style={{ flexShrink: 0 }} />
           ) : toast.type === 'error' || toast.type === 'warning' ? (
             <AlertCircle
-              className={`w-4 h-4 shrink-0 ${
-                toast.type === 'error' ? 'text-rose-400' : 'text-amber-400'
-              }`}
+              size={16}
+              color={toast.type === 'error' ? '#fb7185' : '#fbbf24'}
+              style={{ flexShrink: 0 }}
             />
           ) : (
-            <Info className="w-4 h-4 text-indigo-400 shrink-0" />
+            <Info size={16} color="#818cf8" style={{ flexShrink: 0 }} />
           )}
 
-          <span className="flex-1 leading-snug">{toast.message}</span>
+          <Text flex="1" lineHeight="snug">
+            {toast.message}
+          </Text>
 
           {toast.canUndo && (
-            <button
-              type="button"
+            <Button
+              size="xs"
+              variant="subtle"
+              colorScheme="indigo"
+              flexShrink={0}
+              startIcon={<Undo2 size={12} />}
               onClick={() => {
                 undo();
                 dismissToast(toast.id);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-indigo-500/30 hover:bg-indigo-500/50 text-indigo-200 font-semibold shrink-0 transition cursor-pointer"
             >
-              <Undo2 className="w-3 h-3" />
               元に戻す
-            </button>
+            </Button>
           )}
 
-          <button
-            type="button"
+          <IconButton
+            size="xs"
+            variant="ghost"
+            color="fg.contrast"
+            aria-label="通知を閉じる"
+            icon={<X size={14} />}
             onClick={() => dismissToast(toast.id)}
-            className="p-0.5 text-slate-400 hover:text-white shrink-0"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
+          />
+        </HStack>
       ))}
-    </div>
+    </VStack>
   );
 };

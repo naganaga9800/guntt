@@ -12,7 +12,6 @@ export type ActiveModal = 'none' | 'settings' | 'io' | 'shortcuts' | 'newProject
 export type MobileViewMode = 'split' | 'list' | 'timeline';
 
 interface UiPrefs {
-  darkMode: boolean;
   density: Density;
   tableWidth: number;
   zoomLevel: ZoomLevel;
@@ -41,20 +40,7 @@ function savePrefs(prefs: UiPrefs): void {
   }
 }
 
-function applyDarkClass(dark: boolean): void {
-  if (typeof document !== 'undefined') {
-    document.documentElement.classList.toggle('dark', dark);
-  }
-}
-
 const initialPrefs = loadPrefs();
-const initialDark =
-  typeof initialPrefs.darkMode === 'boolean'
-    ? initialPrefs.darkMode
-    : typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-
-applyDarkClass(initialDark);
 
 export const DEFAULT_FILTER: FilterState = {
   search: '',
@@ -66,7 +52,6 @@ export const DEFAULT_FILTER: FilterState = {
 interface UiState {
   zoomLevel: ZoomLevel;
   density: Density;
-  darkMode: boolean;
   tableWidth: number;
   mobileView: MobileViewMode;
   showCriticalPath: boolean;
@@ -87,7 +72,6 @@ interface UiState {
   setZoomLevel: (zoom: ZoomLevel) => void;
   stepZoom: (direction: 'in' | 'out') => void;
   setDensity: (density: Density) => void;
-  toggleDarkMode: () => void;
   setTableWidth: (width: number) => void;
   setMobileView: (view: MobileViewMode) => void;
   toggleCriticalPath: () => void;
@@ -116,7 +100,6 @@ const ZOOM_ORDER: ZoomLevel[] = ['day', 'week', 'month', 'quarter'];
 
 function persistCurrentPrefs(state: UiState) {
   savePrefs({
-    darkMode: state.darkMode,
     density: state.density,
     tableWidth: state.tableWidth,
     zoomLevel: state.zoomLevel,
@@ -130,7 +113,6 @@ function persistCurrentPrefs(state: UiState) {
 export const useUiStore = create<UiState>((set, get) => ({
   zoomLevel: initialPrefs.zoomLevel ?? 'day',
   density: initialPrefs.density ?? 'comfortable',
-  darkMode: initialDark,
   tableWidth: initialPrefs.tableWidth ?? 540,
   mobileView: 'split',
   showCriticalPath: initialPrefs.showCriticalPath ?? false,
@@ -168,13 +150,6 @@ export const useUiStore = create<UiState>((set, get) => ({
 
   setDensity: (density) => {
     set({ density });
-    persistCurrentPrefs(get());
-  },
-
-  toggleDarkMode: () => {
-    const next = !get().darkMode;
-    applyDarkClass(next);
-    set({ darkMode: next });
     persistCurrentPrefs(get());
   },
 

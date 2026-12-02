@@ -1,4 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Badge,
+  Box,
+  Button,
+  Center,
+  Flex,
+  Grid,
+  HStack,
+  IconButton,
+  Input,
+  Text,
+  VStack,
+  useColorMode,
+} from '@yamada-ui/react';
 import { Trash2, X } from 'lucide-react';
 import type {
   ComputedTaskRow,
@@ -101,6 +115,9 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
   const scrollToTodayNonce = useUiStore((s) => s.scrollToTodayNonce);
   const pushToast = useUiStore((s) => s.pushToast);
 
+  const { colorMode } = useColorMode();
+  const isDark = colorMode === 'dark';
+
   const [scrollLeft, setScrollLeft] = useState(0);
   const [viewportWidth, setViewportWidth] = useState(900);
   const [dragState, setDragState] = useState<DragMode | null>(null);
@@ -117,7 +134,7 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
     [currentProject?.members]
   );
 
-  // タイムライン全体の開始日・終了日インデックス
+  // タイムライン全体範囲
   const { startDayIdx, totalDays } = useMemo(() => {
     let minIdx = todayIdx - 21;
     let maxIdx = todayIdx + 90;
@@ -127,7 +144,6 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
       if (s - 21 < minIdx) minIdx = s - 21;
       if (e + 60 > maxIdx) maxIdx = e + 60;
     }
-    // 四半期・月ビュー時は余裕を持たせる
     if (zoomLevel === 'month') maxIdx = Math.max(maxIdx, minIdx + 365);
     if (zoomLevel === 'quarter') maxIdx = Math.max(maxIdx, minIdx + 730);
     return { startDayIdx: minIdx, totalDays: Math.max(60, maxIdx - minIdx + 1) };
@@ -136,7 +152,6 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
   const totalWidth = totalDays * dayWidth;
   const bodyHeight = Math.max(viewportHeight - 52, rows.length * rowHeight + rowHeight + 96);
 
-  // コンテナ幅監視
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
@@ -149,14 +164,16 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
     return () => ro.disconnect();
   }, [scrollContainerRef]);
 
-  // 初回表示時と「今日へジャンプ」トリガー時に今日位置へスクロール
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
     if (!hasAutoScrolledRef.current || scrollToTodayNonce > 0) {
       hasAutoScrolledRef.current = true;
       const todayX = (todayIdx - startDayIdx) * dayWidth;
-      const margin = el.clientWidth < 500 ? Math.min(80, el.clientWidth * 0.15) : Math.min(260, el.clientWidth * 0.25);
+      const margin =
+        el.clientWidth < 500
+          ? Math.min(80, el.clientWidth * 0.15)
+          : Math.min(260, el.clientWidth * 0.25);
       const targetLeft = Math.max(0, todayX - margin);
       el.scrollTo({
         left: targetLeft,
@@ -165,7 +182,6 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
     }
   }, [scrollToTodayNonce, startDayIdx, todayIdx, dayWidth, scrollContainerRef]);
 
-  // Ctrl + ホイールでズーム切替
   const handleWheel = (e: React.WheelEvent) => {
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
@@ -173,20 +189,19 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
     }
   };
 
-  // 表示範囲の縦仮想化
+  // 縦横仮想化範囲
   const overscan = 8;
   const startRowIdx = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
   const visibleRowCount = Math.ceil((viewportHeight || 700) / rowHeight) + overscan * 2;
   const endRowIdx = Math.min(rows.length, startRowIdx + visibleRowCount);
 
-  // 表示範囲の横仮想化（日付グリッド）
   const visStartDayOffset = Math.max(0, Math.floor(scrollLeft / dayWidth) - 5);
   const visEndDayOffset = Math.min(
     totalDays - 1,
     Math.ceil((scrollLeft + viewportWidth) / dayWidth) + 5
   );
 
-  // ヘッダー構造（上段・下段）
+  // 2段ヘッダー構築
   const headerTiers = useMemo(() => {
     const topCells: Array<{ key: string; label: string; left: number; width: number }> = [];
     const bottomCells: Array<{
@@ -328,7 +343,6 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
       flushYear(totalDays);
       flushMonth(totalDays);
     } else {
-      // quarter
       let curYear = -1;
       let yearStart = 0;
       let curQKey = '';
@@ -378,7 +392,7 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
     return { topCells, bottomCells };
   }, [zoomLevel, totalDays, startDayIdx, dayWidth, visStartDayOffset, visEndDayOffset, settings?.skipHolidays, todayIdx]);
 
-  // バーの位置計算マップ（依存関係SVG描画とドラッグプレビュー兼用）
+  // バー座標マップ
   const barLayoutMap = useMemo(() => {
     const map = new Map<
       string,
@@ -449,7 +463,7 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
     return map;
   }, [rows, dragState, startDayIdx, dayWidth, rowHeight]);
 
-  // Pointer move / up グローバルハンドラ
+  // Pointer ドラッグ処理
   useEffect(() => {
     if (!dragState) return;
 
@@ -461,7 +475,6 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
         const x = e.clientX - rect.left + container.scrollLeft;
         const y = e.clientY - rect.top + container.scrollTop - 52;
 
-        // どのタスク行の上にあるか判定
         const hoveredRowIdx = Math.floor(y / rowHeight);
         const hoveredRow = rows[hoveredRowIdx];
         let hoverTaskId: string | null = null;
@@ -587,7 +600,7 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
       selectTask(row.task.id, 'replace');
     }
 
-    // タッチ操作時はスワイプスクロールを妨げないよう誤ドラッグを防止（タップ選択＋詳細ボタンで編集）
+    // タッチ操作時は横スワイプスクロールを妨げないよう誤ドラッグ防止
     if (e.pointerType === 'touch') {
       return;
     }
@@ -638,8 +651,8 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
   const todayX = (todayIdx - startDayIdx) * dayWidth + dayWidth / 2;
 
   return (
-    <div className="relative flex-1 h-full overflow-hidden bg-white dark:bg-slate-950 select-none">
-      <div
+    <Box position="relative" flex="1" h="full" overflow="hidden" bg="bg" userSelect="none">
+      <Box
         ref={scrollContainerRef}
         onScroll={(e) => {
           setScrollLeft((e.currentTarget as HTMLDivElement).scrollLeft);
@@ -652,54 +665,112 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
             setDepPopupPos(null);
           }
         }}
-        className={`w-full h-full overflow-auto relative ${dragState ? 'no-select' : ''}`}
+        w="full"
+        h="full"
+        overflow="auto"
+        position="relative"
+        className={dragState ? 'no-select' : undefined}
       >
-        <div style={{ width: totalWidth, minHeight: '100%' }} className="relative">
+        <Box w={`${totalWidth}px`} minH="full" position="relative">
           {/* 2-Tier Sticky Date Header (52px) */}
-          <div className="sticky top-0 z-20 h-[52px] bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800">
-            {/* Upper tier: Month / Year */}
-            <div className="relative h-[24px] border-b border-slate-200/70 dark:border-slate-800">
+          <Box
+            position="sticky"
+            top="0"
+            zIndex={20}
+            h="52px"
+            bg="bg.subtle"
+            borderBottomWidth="1px"
+            borderColor="border"
+          >
+            {/* Upper tier */}
+            <Box position="relative" h="24px" borderBottomWidth="1px" borderColor="border.subtle">
               {headerTiers.topCells.map((cell) => (
-                <div
+                <Flex
                   key={cell.key}
-                  style={{ left: cell.left, width: cell.width }}
-                  className="absolute top-0 bottom-0 flex items-center px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 border-r border-slate-200/70 dark:border-slate-800 overflow-hidden whitespace-nowrap"
+                  position="absolute"
+                  top="0"
+                  bottom="0"
+                  left={`${cell.left}px`}
+                  w={`${cell.width}px`}
+                  align="center"
+                  px="2"
+                  fontSize="11px"
+                  fontWeight="semibold"
+                  color="fg"
+                  borderRightWidth="1px"
+                  borderColor="border.subtle"
+                  overflow="hidden"
+                  whiteSpace="nowrap"
                 >
                   {cell.label}
-                </div>
+                </Flex>
               ))}
-            </div>
+            </Box>
 
-            {/* Lower tier: Days / Weeks / Months / Quarters */}
-            <div className="relative h-[28px]">
-              {headerTiers.bottomCells.map((cell) => (
-                <div
-                  key={cell.key}
-                  style={{ left: cell.left, width: cell.width }}
-                  title={cell.holidayName}
-                  className={`absolute top-0 bottom-0 flex flex-col items-center justify-center border-r border-slate-200/50 dark:border-slate-800/70 text-[10px] leading-tight overflow-hidden ${
-                    cell.isToday
-                      ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 font-bold'
-                      : cell.holidayName
-                        ? 'bg-rose-50/80 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 font-medium'
-                        : cell.isSunday
-                          ? 'bg-slate-100/70 dark:bg-slate-800/40 text-rose-500/80'
-                          : cell.isSaturday
-                            ? 'bg-slate-100/70 dark:bg-slate-800/40 text-sky-600/80 dark:text-sky-400/80'
-                            : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  <span>{cell.label}</span>
-                  {cell.subLabel && <span className="text-[9px] opacity-75">{cell.subLabel}</span>}
-                </div>
-              ))}
-            </div>
-          </div>
+            {/* Lower tier */}
+            <Box position="relative" h="28px">
+              {headerTiers.bottomCells.map((cell) => {
+                const bgColor = cell.isToday
+                  ? 'rgba(244, 63, 94, 0.14)'
+                  : cell.holidayName
+                    ? isDark
+                      ? 'rgba(136, 19, 55, 0.35)'
+                      : 'rgba(255, 228, 230, 0.7)'
+                    : cell.isWeekend
+                      ? isDark
+                        ? 'rgba(255, 255, 255, 0.04)'
+                        : 'rgba(15, 23, 42, 0.04)'
+                      : undefined;
+
+                const textColor = cell.isToday
+                  ? '#e11d48'
+                  : cell.holidayName || cell.isSunday
+                    ? isDark
+                      ? '#fb7185'
+                      : '#e11d48'
+                    : cell.isSaturday
+                      ? isDark
+                        ? '#38bdf8'
+                        : '#0284c7'
+                      : undefined;
+
+                return (
+                  <Flex
+                    key={cell.key}
+                    position="absolute"
+                    top="0"
+                    bottom="0"
+                    left={`${cell.left}px`}
+                    w={`${cell.width}px`}
+                    direction="column"
+                    align="center"
+                    justify="center"
+                    borderRightWidth="1px"
+                    borderColor="border.subtle"
+                    fontSize="10px"
+                    lineHeight="1.15"
+                    overflow="hidden"
+                    fontWeight={cell.isToday || cell.holidayName ? 'bold' : 'normal'}
+                    color={textColor ?? 'fg.muted'}
+                    style={{ backgroundColor: bgColor }}
+                    title={cell.holidayName}
+                  >
+                    <Text as="span">{cell.label}</Text>
+                    {cell.subLabel && (
+                      <Text as="span" fontSize="9px" opacity={0.75}>
+                        {cell.subLabel}
+                      </Text>
+                    )}
+                  </Flex>
+                );
+              })}
+            </Box>
+          </Box>
 
           {/* Timeline Body Canvas */}
-          <div className="relative" style={{ height: bodyHeight }}>
-            {/* Background Vertical Grid & Weekends / Holidays (virtualized horizontally) */}
-            <div className="absolute inset-0 pointer-events-none">
+          <Box position="relative" h={`${bodyHeight}px`}>
+            {/* Vertical Grid & Weekends / Holidays */}
+            <Box position="absolute" inset="0" pointerEvents="none">
               {zoomLevel === 'day' || zoomLevel === 'week'
                 ? Array.from(
                     { length: Math.max(0, visEndDayOffset - visStartDayOffset + 1) },
@@ -714,60 +785,94 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
 
                     if (!isWeekend && !isHol && !showLine) return null;
 
+                    const bgColor = isHol
+                      ? isDark
+                        ? 'rgba(136, 19, 55, 0.16)'
+                        : 'rgba(255, 228, 230, 0.45)'
+                      : isWeekend && settings?.showWeekends !== false
+                        ? isDark
+                          ? 'rgba(255, 255, 255, 0.03)'
+                          : 'rgba(15, 23, 42, 0.035)'
+                        : undefined;
+
                     return (
-                      <div
+                      <Box
                         key={offset}
-                        style={{ left: offset * dayWidth, width: dayWidth }}
-                        className={`absolute top-0 bottom-0 ${
-                          showLine
-                            ? 'border-l border-slate-100 dark:border-slate-800/60'
-                            : ''
-                        } ${
-                          isHol
-                            ? 'bg-rose-50/45 dark:bg-rose-950/15'
-                            : isWeekend && settings?.showWeekends !== false
-                              ? 'bg-slate-100/55 dark:bg-slate-900/45'
-                              : ''
-                        }`}
+                        position="absolute"
+                        top="0"
+                        bottom="0"
+                        left={`${offset * dayWidth}px`}
+                        w={`${dayWidth}px`}
+                        borderLeftWidth={showLine ? '1px' : undefined}
+                        borderColor="border.subtle"
+                        style={{ backgroundColor: bgColor }}
                       />
                     );
                   })
                 : headerTiers.bottomCells.map((cell) => (
-                    <div
+                    <Box
                       key={`grid-${cell.key}`}
-                      style={{ left: cell.left, width: cell.width }}
-                      className="absolute top-0 bottom-0 border-r border-slate-100 dark:border-slate-800/60"
+                      position="absolute"
+                      top="0"
+                      bottom="0"
+                      left={`${cell.left}px`}
+                      w={`${cell.width}px`}
+                      borderRightWidth="1px"
+                      borderColor="border.subtle"
                     />
                   ))}
-            </div>
+            </Box>
 
-            {/* Horizontal Row Stripes (virtualized vertically) */}
-            <div className="absolute inset-0 pointer-events-none">
+            {/* Horizontal Row Stripes */}
+            <Box position="absolute" inset="0" pointerEvents="none">
               {rows.slice(startRowIdx, endRowIdx).map((row, idx) => {
                 const absIdx = startRowIdx + idx;
                 const isSelected = selectedTaskIds.includes(row.task.id);
                 return (
-                  <div
+                  <Box
                     key={`row-bg-${row.task.id}`}
-                    style={{ top: absIdx * rowHeight, height: rowHeight }}
-                    className={`absolute left-0 right-0 border-b border-slate-100 dark:border-slate-800/60 ${
-                      isSelected ? 'bg-indigo-50/50 dark:bg-indigo-500/10' : ''
-                    }`}
+                    position="absolute"
+                    left="0"
+                    right="0"
+                    top={`${absIdx * rowHeight}px`}
+                    h={`${rowHeight}px`}
+                    borderBottomWidth="1px"
+                    borderColor="border.subtle"
+                    bg={isSelected ? 'indigo.subtle' : undefined}
+                    opacity={isSelected ? 0.55 : 1}
                   />
                 );
               })}
-            </div>
+            </Box>
 
-            {/* Today Vertical Line */}
+            {/* Today Line */}
             {showTodayLine && todayIdx >= startDayIdx && todayIdx < startDayIdx + totalDays && (
-              <div
-                style={{ left: todayX }}
-                className="absolute top-0 bottom-0 w-px border-l-2 border-dashed border-rose-500/75 z-10 pointer-events-none"
+              <Box
+                position="absolute"
+                top="0"
+                bottom="0"
+                left={`${todayX}px`}
+                w="1px"
+                borderLeftWidth="2px"
+                borderStyle="dashed"
+                borderColor="#f43f5e"
+                zIndex={10}
+                pointerEvents="none"
               >
-                <span className="sticky top-1 -ml-4 inline-block px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9px] font-bold shadow-xs">
+                <Badge
+                  position="sticky"
+                  top="1"
+                  ml="-14px"
+                  size="sm"
+                  variant="solid"
+                  colorScheme="rose"
+                  fullRounded
+                  fontSize="9px"
+                  px="1.5"
+                >
                   今日
-                </span>
-              </div>
+                </Badge>
+              </Box>
             )}
 
             {/* SVG Dependencies Layer */}
@@ -775,7 +880,12 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
               <svg
                 width={totalWidth}
                 height={bodyHeight}
-                className="absolute inset-0 z-10 pointer-events-none"
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  zIndex: 10,
+                  pointerEvents: 'none',
+                }}
               >
                 <defs>
                   <marker
@@ -786,7 +896,7 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
                     refY="3.5"
                     orient="auto"
                   >
-                    <path d="M0,0.5 L6.5,3.5 L0,6.5 z" className="fill-slate-400 dark:fill-slate-500" />
+                    <path d="M0,0.5 L6.5,3.5 L0,6.5 z" fill={isDark ? '#64748b' : '#94a3b8'} />
                   </marker>
                   <marker
                     id="dep-arrow-crit"
@@ -841,7 +951,9 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
                       ? '#d97706'
                       : isCrit
                         ? '#e11d48'
-                        : undefined;
+                        : isDark
+                          ? 'rgba(148, 163, 184, 0.7)'
+                          : 'rgba(100, 116, 139, 0.75)';
                   const markerId = isSel
                     ? 'url(#dep-arrow-selected)'
                     : isViolated
@@ -851,8 +963,7 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
                         : 'url(#dep-arrow-default)';
 
                   return (
-                    <g key={dep.id} className="pointer-events-auto cursor-pointer group">
-                      {/* Wide invisible hit target for easy clicking */}
+                    <g key={dep.id} style={{ pointerEvents: 'auto', cursor: 'pointer' }}>
                       <path
                         d={dPath}
                         fill="none"
@@ -868,11 +979,6 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
                         d={dPath}
                         fill="none"
                         stroke={strokeColor}
-                        className={
-                          strokeColor
-                            ? ''
-                            : 'stroke-slate-400/80 dark:stroke-slate-500/80 group-hover:stroke-indigo-500 transition-colors'
-                        }
                         strokeWidth={isSel || isCrit ? 2 : 1.4}
                         strokeDasharray={isViolated ? '5 3' : undefined}
                         markerEnd={markerId}
@@ -881,7 +987,6 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
                   );
                 })}
 
-                {/* Live Linking Preview Arrow */}
                 {dragState?.kind === 'link' && (
                   <path
                     d={`M ${dragState.startX} ${dragState.startY} L ${dragState.curX} ${dragState.curY}`}
@@ -895,7 +1000,7 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
               </svg>
             )}
 
-            {/* Task Bars Layer (virtualized vertically) */}
+            {/* Task Bars Layer */}
             {rows.slice(startRowIdx, endRowIdx).map((row) => {
               const layout = barLayoutMap.get(row.task.id);
               if (!layout) return null;
@@ -911,7 +1016,6 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
                 .filter(Boolean)
                 .join(', ');
 
-              // Baseline bar calculation
               const hasBaseline =
                 showBaseline && task.baselineStartDate && task.baselineEndDate;
               const baselineLeft = hasBaseline
@@ -929,192 +1033,340 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
                 <React.Fragment key={task.id}>
                   {/* Baseline ghost bar */}
                   {hasBaseline && (
-                    <div
-                      style={{
-                        left: baselineLeft,
-                        top: layout.cy + (rowHeight >= 36 ? 9 : 7),
-                        width: baselineWidth,
-                      }}
+                    <Box
+                      position="absolute"
+                      left={`${baselineLeft}px`}
+                      top={`${layout.cy + (rowHeight >= 36 ? 9 : 7)}px`}
+                      w={`${baselineWidth}px`}
+                      h="6px"
+                      rounded="full"
+                      bg="fg.subtle"
+                      opacity={0.45}
+                      pointerEvents="none"
+                      zIndex={10}
                       title={`基準線: ${task.baselineStartDate} 〜 ${task.baselineEndDate}`}
-                      className="absolute h-1.5 rounded-full bg-slate-400/55 dark:bg-slate-500/60 pointer-events-none z-10"
                     />
                   )}
 
                   {row.effectiveType === 'milestone' ? (
-                    <div
-                      style={{
-                        left: layout.left - 2,
-                        top: layout.cy - 11,
-                      }}
+                    <Flex
+                      position="absolute"
+                      left={`${layout.left - 2}px`}
+                      top={`${layout.cy - 11}px`}
+                      align="center"
+                      gap="2"
+                      zIndex={20}
+                      cursor="grab"
+                      _active={{ cursor: 'grabbing' }}
+                      opacity={row.isAncestorOnly ? 0.5 : 1}
                       onPointerDown={(e) => startBarDrag(e, row, 'move', 16)}
                       onDoubleClick={(e) => {
                         e.stopPropagation();
                         openInspector(task.id);
                       }}
-                      className={`group absolute flex items-center gap-2 z-20 cursor-grab active:cursor-grabbing ${
-                        row.isAncestorOnly ? 'opacity-50' : ''
-                      }`}
+                      css={{ '&:hover .bar-connector': { opacity: 1 } }}
                     >
-                      <div className="relative flex items-center justify-center w-[22px] h-[22px]">
-                        <div
-                          className={`w-3.5 h-3.5 rotate-45 rounded-[2px] shadow-xs transition-transform group-hover:scale-110 ${
-                            isCrit
-                              ? 'ring-2 ring-rose-500 ring-offset-1 dark:ring-offset-slate-950'
+                      <Center position="relative" w="22px" h="22px">
+                        <Box
+                          w="14px"
+                          h="14px"
+                          transform="rotate(45deg)"
+                          rounded="2px"
+                          shadow="xs"
+                          style={{
+                            backgroundColor: isCrit ? '#e11d48' : baseColor,
+                            boxShadow: isCrit
+                              ? '0 0 0 2px #f43f5e'
                               : isSelected || isLinkTarget
-                                ? 'ring-2 ring-indigo-500 ring-offset-1 dark:ring-offset-slate-950'
-                                : ''
-                          }`}
-                          style={{ backgroundColor: isCrit ? '#e11d48' : baseColor }}
+                                ? '0 0 0 2px #6366f1'
+                                : undefined,
+                          }}
                         />
-                        {/* Connector handle */}
-                        <button
+                        <Box
+                          as="button"
                           type="button"
+                          className="bar-connector"
+                          opacity={0}
+                          transition="opacity 0.15s"
+                          position="absolute"
+                          right="-10px"
+                          w="12px"
+                          h="12px"
+                          rounded="full"
+                          bg="bg"
+                          borderWidth="2px"
+                          borderColor="indigo.500"
+                          cursor="crosshair"
+                          title="ドラッグして依存関係を接続"
                           onPointerDown={(e) =>
                             startLinkDrag(e, task.id, 'end', layout.right, layout.cy)
                           }
-                          title="ドラッグして依存関係を接続"
-                          className="opacity-0 group-hover:opacity-100 absolute -right-2.5 w-3 h-3 rounded-full bg-white dark:bg-slate-900 border-2 border-indigo-500 hover:scale-125 transition cursor-crosshair"
                         />
-                      </div>
-                      <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap pointer-events-none">
+                      </Center>
+                      <Text
+                        fontSize="11px"
+                        fontWeight="medium"
+                        color="fg.emphasized"
+                        whiteSpace="nowrap"
+                        pointerEvents="none"
+                      >
                         {task.title}
-                      </span>
-                    </div>
+                      </Text>
+                    </Flex>
                   ) : row.effectiveType === 'summary' ? (
-                    <div
-                      style={{
-                        left: layout.left,
-                        top: layout.cy - 6,
-                        width: layout.width,
-                      }}
+                    <Box
+                      position="absolute"
+                      left={`${layout.left}px`}
+                      top={`${layout.cy - 6}px`}
+                      w={`${layout.width}px`}
+                      h="12px"
+                      zIndex={20}
+                      cursor="grab"
+                      _active={{ cursor: 'grabbing' }}
+                      opacity={row.isAncestorOnly ? 0.5 : 1}
                       onPointerDown={(e) => startBarDrag(e, row, 'move', layout.width)}
                       onDoubleClick={(e) => {
                         e.stopPropagation();
                         openInspector(task.id);
                       }}
                       title={`${task.title} (${row.startDate} 〜 ${row.endDate} / 進捗 ${row.progress}%) — ドラッグで子タスク一括移動`}
-                      className={`group absolute h-3 z-20 cursor-grab active:cursor-grabbing ${
-                        row.isAncestorOnly ? 'opacity-50' : ''
-                      }`}
                     >
-                      {/* Summary bracket bar */}
-                      <div className="relative w-full h-[7px] bg-slate-700 dark:bg-slate-300 rounded-t-xs overflow-hidden shadow-xs">
-                        <div
-                          className="h-full bg-indigo-500 dark:bg-indigo-400"
-                          style={{ width: `${layout.previewProgress}%` }}
+                      <Box
+                        position="relative"
+                        w="full"
+                        h="7px"
+                        bg={isDark ? 'gray.300' : 'gray.700'}
+                        roundedTop="xs"
+                        overflow="hidden"
+                      >
+                        <Box
+                          h="full"
+                          bg={isDark ? 'indigo.400' : 'indigo.500'}
+                          w={`${layout.previewProgress}%`}
                         />
-                      </div>
-                      {/* Downward hooks at both ends */}
-                      <div className="absolute left-0 top-[6px] w-0 h-0 border-l-[5px] border-l-slate-700 dark:border-l-slate-300 border-b-[5px] border-b-transparent" />
-                      <div className="absolute right-0 top-[6px] w-0 h-0 border-r-[5px] border-r-slate-700 dark:border-r-slate-300 border-b-[5px] border-b-transparent" />
-                      <span className="absolute left-full ml-2 -top-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap pointer-events-none">
+                      </Box>
+                      <Box
+                        position="absolute"
+                        left="0"
+                        top="6px"
+                        w="0"
+                        h="0"
+                        style={{
+                          borderLeft: `5px solid ${isDark ? '#d4d4d8' : '#334155'}`,
+                          borderBottom: '5px solid transparent',
+                        }}
+                      />
+                      <Box
+                        position="absolute"
+                        right="0"
+                        top="6px"
+                        w="0"
+                        h="0"
+                        style={{
+                          borderRight: `5px solid ${isDark ? '#d4d4d8' : '#334155'}`,
+                          borderBottom: '5px solid transparent',
+                        }}
+                      />
+                      <Text
+                        position="absolute"
+                        left="100%"
+                        ml="2"
+                        top="-4px"
+                        fontSize="11px"
+                        fontWeight="semibold"
+                        color="fg.emphasized"
+                        whiteSpace="nowrap"
+                        pointerEvents="none"
+                      >
                         {task.title} ({row.progress}%)
-                      </span>
-                    </div>
+                      </Text>
+                    </Box>
                   ) : (
                     /* Standard Task Bar */
-                    <div
+                    <Box
+                      position="absolute"
+                      left={`${layout.left}px`}
+                      top={`${layout.cy - (rowHeight >= 36 ? 11 : 9)}px`}
+                      w={`${layout.width}px`}
+                      h={`${rowHeight >= 36 ? 22 : 18}px`}
+                      rounded="md"
+                      zIndex={20}
+                      cursor="grab"
+                      _active={{ cursor: 'grabbing' }}
+                      opacity={row.isAncestorOnly ? 0.5 : 1}
                       style={{
-                        left: layout.left,
-                        top: layout.cy - (rowHeight >= 36 ? 11 : 9),
-                        width: layout.width,
-                        height: rowHeight >= 36 ? 22 : 18,
+                        boxShadow: isCrit
+                          ? '0 0 0 2px #f43f5e'
+                          : isSelected || isLinkTarget
+                            ? '0 0 0 2px #6366f1'
+                            : undefined,
                       }}
                       onPointerDown={(e) => startBarDrag(e, row, 'move', layout.width)}
                       onDoubleClick={(e) => {
                         e.stopPropagation();
                         openInspector(task.id);
                       }}
-                      className={`group absolute rounded-md z-20 cursor-grab active:cursor-grabbing transition-shadow ${
-                        isCrit
-                          ? 'ring-2 ring-rose-500 shadow-sm shadow-rose-500/25'
-                          : isSelected || isLinkTarget
-                            ? 'ring-2 ring-indigo-500 shadow-sm'
-                            : 'hover:shadow-md'
-                      } ${row.isAncestorOnly ? 'opacity-50' : ''}`}
+                      css={{
+                        '&:hover .bar-handle': { opacity: 1 },
+                      }}
                     >
-                      {/* Bar Background & Progress Fill */}
-                      <div
-                        className="relative w-full h-full rounded-md overflow-hidden border"
+                      {/* Fill */}
+                      <Box
+                        position="relative"
+                        w="full"
+                        h="full"
+                        rounded="md"
+                        overflow="hidden"
+                        borderWidth="1px"
                         style={{
                           backgroundColor: `${baseColor}29`,
                           borderColor: isCrit ? '#e11d48' : `${baseColor}88`,
                         }}
                       >
-                        <div
-                          className="h-full transition-[width] duration-75"
+                        <Box
+                          h="full"
                           style={{
                             width: `${layout.previewProgress}%`,
                             backgroundColor: baseColor,
                           }}
                         />
                         {layout.width >= 48 && (
-                          <div className="absolute inset-0 flex items-center px-2 pointer-events-none">
-                            <span
-                              className={`text-[10px] font-semibold truncate ${
-                                layout.previewProgress >= 50
-                                  ? 'text-white drop-shadow-xs'
-                                  : 'text-slate-800 dark:text-slate-100'
-                              }`}
+                          <Flex
+                            position="absolute"
+                            inset="0"
+                            align="center"
+                            px="2"
+                            pointerEvents="none"
+                          >
+                            <Text
+                              fontSize="10px"
+                              fontWeight="semibold"
+                              truncated
+                              color={layout.previewProgress >= 50 ? 'white' : 'fg'}
                             >
                               {layout.previewProgress}%
-                            </span>
-                          </div>
+                            </Text>
+                          </Flex>
                         )}
-                      </div>
+                      </Box>
 
                       {/* Left Resize Handle */}
-                      <div
-                        onPointerDown={(e) => startBarDrag(e, row, 'resize-left', layout.width)}
-                        className="absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize hover:bg-white/40 rounded-l-md"
+                      <Box
+                        position="absolute"
+                        left="0"
+                        top="0"
+                        bottom="0"
+                        w="8px"
+                        cursor="ew-resize"
+                        roundedLeft="md"
+                        _hover={{ bg: 'whiteAlpha.400' }}
                         title="開始日を調整"
+                        onPointerDown={(e) => startBarDrag(e, row, 'resize-left', layout.width)}
                       />
 
                       {/* Right Resize Handle */}
-                      <div
-                        onPointerDown={(e) => startBarDrag(e, row, 'resize-right', layout.width)}
-                        className="absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize hover:bg-white/40 rounded-r-md"
+                      <Box
+                        position="absolute"
+                        right="0"
+                        top="0"
+                        bottom="0"
+                        w="8px"
+                        cursor="ew-resize"
+                        roundedRight="md"
+                        _hover={{ bg: 'whiteAlpha.400' }}
                         title="終了日を調整"
+                        onPointerDown={(e) => startBarDrag(e, row, 'resize-right', layout.width)}
                       />
 
-                      {/* Progress Drag Knob (bottom edge) */}
-                      <div
-                        onPointerDown={(e) => startBarDrag(e, row, 'progress', layout.width)}
+                      {/* Progress Drag Knob */}
+                      <Box
+                        className="bar-handle"
+                        opacity={0}
+                        transition="opacity 0.15s"
+                        position="absolute"
+                        bottom="-6px"
+                        w="10px"
+                        h="10px"
+                        transform="rotate(45deg)"
+                        bg="bg"
+                        borderWidth="2px"
+                        borderColor="indigo.600"
+                        cursor="ew-resize"
+                        zIndex={30}
                         style={{ left: `calc(${layout.previewProgress}% - 5px)` }}
                         title="ドラッグして進捗率を調整 (Shiftで1%刻み)"
-                        className="opacity-0 group-hover:opacity-100 absolute -bottom-1.5 w-2.5 h-2.5 rotate-45 bg-white dark:bg-slate-900 border-2 border-indigo-600 cursor-ew-resize z-30 transition-opacity shadow-xs"
+                        onPointerDown={(e) => startBarDrag(e, row, 'progress', layout.width)}
                       />
 
-                      {/* Dependency Link Connectors (left & right dots) */}
-                      <button
+                      {/* Dependency Connectors */}
+                      <Box
+                        as="button"
                         type="button"
+                        className="bar-handle"
+                        opacity={0}
+                        transition="opacity 0.15s"
+                        position="absolute"
+                        left="-12px"
+                        top="50%"
+                        transform="translateY(-50%)"
+                        w="10px"
+                        h="10px"
+                        rounded="full"
+                        bg="bg"
+                        borderWidth="2px"
+                        borderColor="indigo.500"
+                        cursor="crosshair"
+                        zIndex={30}
+                        title="ドラッグして依存関係を接続（開始基準）"
                         onPointerDown={(e) =>
                           startLinkDrag(e, task.id, 'start', layout.left, layout.cy)
                         }
-                        title="ドラッグして依存関係を接続（開始基準）"
-                        className="opacity-0 group-hover:opacity-100 absolute -left-3 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white dark:bg-slate-900 border-2 border-indigo-500 hover:scale-125 transition cursor-crosshair z-30"
                       />
-                      <button
+                      <Box
+                        as="button"
                         type="button"
+                        className="bar-handle"
+                        opacity={0}
+                        transition="opacity 0.15s"
+                        position="absolute"
+                        right="-12px"
+                        top="50%"
+                        transform="translateY(-50%)"
+                        w="10px"
+                        h="10px"
+                        rounded="full"
+                        bg="bg"
+                        borderWidth="2px"
+                        borderColor="indigo.500"
+                        cursor="crosshair"
+                        zIndex={30}
+                        title="ドラッグして依存関係を接続（終了基準）"
                         onPointerDown={(e) =>
                           startLinkDrag(e, task.id, 'end', layout.right, layout.cy)
                         }
-                        title="ドラッグして依存関係を接続（終了基準）"
-                        className="opacity-0 group-hover:opacity-100 absolute -right-3 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white dark:bg-slate-900 border-2 border-indigo-500 hover:scale-125 transition cursor-crosshair z-30"
                       />
 
                       {/* Right Side Label */}
-                      <div className="absolute left-full ml-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5 whitespace-nowrap pointer-events-none">
-                        <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                      <HStack
+                        position="absolute"
+                        left="100%"
+                        ml="2.5"
+                        top="50%"
+                        transform="translateY(-50%)"
+                        gap="1.5"
+                        whiteSpace="nowrap"
+                        pointerEvents="none"
+                      >
+                        <Text fontSize="11px" fontWeight="medium" color="fg.emphasized">
                           {task.title}
-                        </span>
+                        </Text>
                         {assigneeNames && (
-                          <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                          <Badge size="sm" variant="subtle" fullRounded fontSize="10px">
                             {assigneeNames}
-                          </span>
+                          </Badge>
                         )}
-                      </div>
-                    </div>
+                      </HStack>
+                    </Box>
                   )}
                 </React.Fragment>
               );
@@ -1122,121 +1374,137 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
 
             {/* Dependency Edit Popover */}
             {selectedDep && depPopupPos && (
-              <div
-                style={{
-                  left: Math.max(16, depPopupPos.x - 105),
-                  top: Math.max(12, depPopupPos.y + 12),
-                }}
+              <Box
+                position="absolute"
+                left={`${Math.max(16, depPopupPos.x - 110)}px`}
+                top={`${Math.max(12, depPopupPos.y + 12)}px`}
+                zIndex={40}
+                w="230px"
+                rounded="xl"
+                borderWidth="1px"
+                borderColor="border"
+                bg="bg.float"
+                shadow="xl"
+                p="3"
+                fontSize="xs"
                 onClick={(e) => e.stopPropagation()}
-                className="absolute z-40 w-56 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-3 text-xs"
               >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="font-semibold text-slate-800 dark:text-slate-100">
-                    依存関係の編集
-                  </span>
-                  <button
-                    type="button"
+                <Flex align="center" justify="space-between" mb="2">
+                  <Text fontWeight="semibold">依存関係の編集</Text>
+                  <IconButton
+                    size="xs"
+                    variant="ghost"
+                    aria-label="閉じる"
+                    icon={<X size={13} />}
                     onClick={() => {
                       selectDependency(null);
                       setDepPopupPos(null);
                     }}
-                    className="p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                  />
+                </Flex>
 
-                <div className="space-y-2">
-                  <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">接続タイプ</label>
-                    <div className="grid grid-cols-4 gap-1">
+                <VStack gap="2.5" align="stretch">
+                  <Box>
+                    <Text fontSize="11px" color="fg.muted" mb="1">
+                      接続タイプ
+                    </Text>
+                    <Grid templateColumns="repeat(4, 1fr)" gap="1">
                       {(['FS', 'SS', 'FF', 'SF'] as DependencyType[]).map((t) => (
-                        <button
+                        <Button
                           key={t}
-                          type="button"
+                          size="xs"
+                          fontFamily="mono"
+                          variant={selectedDep.type === t ? 'solid' : 'subtle'}
+                          colorScheme={selectedDep.type === t ? 'indigo' : undefined}
                           onClick={() => updateDependency(selectedDep.id, { type: t })}
-                          className={`py-1 rounded font-mono font-semibold text-[11px] transition ${
-                            selectedDep.type === t
-                              ? 'bg-indigo-600 text-white'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                          }`}
                         >
                           {t}
-                        </button>
+                        </Button>
                       ))}
-                    </div>
-                  </div>
+                    </Grid>
+                  </Box>
 
-                  <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">
+                  <Box>
+                    <Text fontSize="11px" color="fg.muted" mb="1">
                       ラグ / リード日数（日）
-                    </label>
-                    <input
+                    </Text>
+                    <Input
                       type="number"
+                      size="xs"
+                      fontFamily="mono"
                       value={selectedDep.lagDays}
                       onChange={(e) =>
                         updateDependency(selectedDep.id, {
                           lagDays: Number(e.target.value) || 0,
                         })
                       }
-                      className="w-full px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-mono"
                     />
-                  </div>
+                  </Box>
 
-                  <button
-                    type="button"
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    colorScheme="red"
+                    w="full"
+                    startIcon={<Trash2 size={13} />}
                     onClick={() => {
                       deleteDependency(selectedDep.id);
                       selectDependency(null);
                       setDepPopupPos(null);
                       pushToast('依存関係を削除しました', 'info', true);
                     }}
-                    className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-red-50 dark:bg-red-500/15 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/25 font-medium transition"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
                     依存関係を削除
-                  </button>
-                </div>
-              </div>
+                  </Button>
+                </VStack>
+              </Box>
             )}
-          </div>
-        </div>
-      </div>
+          </Box>
+        </Box>
+      </Box>
 
       {/* Live Drag Tooltip */}
       {dragState && dragState.kind !== 'link' && (
-        <div
-          style={{
-            left: dragState.clientX + 14,
-            top: dragState.clientY - 38,
-          }}
-          className="fixed z-50 pointer-events-none px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-[11px] font-medium shadow-lg whitespace-nowrap"
+        <Box
+          position="fixed"
+          left={`${dragState.clientX + 14}px`}
+          top={`${dragState.clientY - 38}px`}
+          zIndex={80}
+          pointerEvents="none"
+          px="2.5"
+          py="1"
+          rounded="lg"
+          bg="bg.contrast"
+          color="fg.contrast"
+          fontSize="11px"
+          fontWeight="medium"
+          shadow="lg"
+          whiteSpace="nowrap"
         >
           {dragState.kind === 'progress' ? (
-            <span>進捗率: {dragState.previewProgress}%</span>
+            <Text>進捗率: {dragState.previewProgress}%</Text>
           ) : (
             (() => {
               const layout = barLayoutMap.get(dragState.taskId);
               if (!layout || !settings) return null;
               const wd = countWorkingDays(layout.previewStart, layout.previewEnd, settings);
               return (
-                <span>
+                <Text>
                   {formatShortDate(layout.previewStart)} 〜 {formatShortDate(layout.previewEnd)} (
                   {wd}営業日)
                   {dragState.kind === 'move' && dragState.deltaDays !== 0
                     ? ` [${dragState.deltaDays > 0 ? '+' : ''}${dragState.deltaDays}日]`
                     : ''}
-                </span>
+                </Text>
               );
             })()
           )}
-        </div>
+        </Box>
       )}
-    </div>
+    </Box>
   );
 };
 
-/** 依存関係用の見やすい直交ルーティングパスを生成 */
 function buildOrthogonalPath(
   x1: number,
   y1: number,

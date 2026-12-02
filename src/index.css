@@ -1,20 +1,14 @@
-@import "tailwindcss";
-
-@custom-variant dark (&:where(.dark, .dark *));
-
-@layer base {
-  html,
-  body,
-  #root {
-    height: 100%;
-    height: 100dvh;
-    overflow: hidden;
-    overscroll-behavior: none;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
-  }
+html,
+body,
+#root {
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
 }
 
-/* カスタムスクロールバー（モダン＆スリム） */
+/* スリムなカスタムスクロールバー */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -25,23 +19,14 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.35);
+  background: rgba(148, 163, 184, 0.38);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.6);
-}
-
-.dark ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.45);
-}
-
-.dark ::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.65);
 }
 
-/* テキスト選択防止用ユーティリティ（ドラッグ中） */
 .no-select {
   user-select: none;
   -webkit-user-select: none;

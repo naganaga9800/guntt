@@ -1,5 +1,15 @@
 import React from 'react';
-import { Keyboard, MousePointerClick, X } from 'lucide-react';
+import {
+  Box,
+  Flex,
+  Grid,
+  HStack,
+  Kbd,
+  Modal,
+  Text,
+  VStack,
+} from '@yamada-ui/react';
+import { Keyboard, MousePointerClick } from 'lucide-react';
 import { useUiStore } from '../../store/uiStore';
 
 const KEY_ITEMS = [
@@ -31,79 +41,77 @@ export const ShortcutsModal: React.FC = () => {
   const activeModal = useUiStore((s) => s.activeModal);
   const setActiveModal = useUiStore((s) => s.setActiveModal);
 
-  if (activeModal !== 'shortcuts') return null;
-
   return (
-    <div
-      onClick={() => setActiveModal('none')}
-      className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4"
+    <Modal.Root
+      open={activeModal === 'shortcuts'}
+      onClose={() => setActiveModal('none')}
+      size="2xl"
+      autoFocus={false}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl max-h-[85vh] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden"
-      >
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-            操作ガイド & ショートカット一覧
-          </h2>
-          <button
-            type="button"
-            onClick={() => setActiveModal('none')}
-            className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+      <Modal.Content maxH="90dvh">
+        <Modal.Header borderBottomWidth="1px" borderColor="border">
+          <Modal.Title fontSize="sm">操作ガイド & ショートカット一覧</Modal.Title>
+        </Modal.Header>
+
+        <Modal.Body py="4" overflowY="auto">
+          <Grid
+            templateColumns={{ base: '1fr', md: 'repeat(2, 1fr)' }}
+            gap="6"
+            fontSize="xs"
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+            <Box>
+              <HStack gap="1.5" fontWeight="bold" mb="3">
+                <Keyboard size={16} color="#4f46e5" />
+                <Text>キーボード操作</Text>
+              </HStack>
+              <VStack gap="2" align="stretch">
+                {KEY_ITEMS.map((item) => (
+                  <Flex
+                    key={item.desc}
+                    align="center"
+                    justify="space-between"
+                    gap="2"
+                    py="1"
+                    borderBottomWidth="1px"
+                    borderColor="border.subtle"
+                  >
+                    <Text color="fg.emphasized">{item.desc}</Text>
+                    <HStack gap="1" flexShrink={0}>
+                      {item.keys.map((k) => (
+                        <Kbd key={k} size="sm">
+                          {k}
+                        </Kbd>
+                      ))}
+                    </HStack>
+                  </Flex>
+                ))}
+              </VStack>
+            </Box>
 
-        <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
-          <div>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100 mb-3">
-              <Keyboard className="w-4 h-4 text-indigo-500" />
-              キーボード操作
-            </div>
-            <div className="space-y-2">
-              {KEY_ITEMS.map((item) => (
-                <div
-                  key={item.desc}
-                  className="flex items-center justify-between gap-2 py-1 border-b border-slate-100 dark:border-slate-800/80"
-                >
-                  <span className="text-slate-600 dark:text-slate-300">{item.desc}</span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {item.keys.map((k) => (
-                      <kbd
-                        key={k}
-                        className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[10px] font-semibold text-slate-700 dark:text-slate-200"
-                      >
-                        {k}
-                      </kbd>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100 mb-3">
-              <MousePointerClick className="w-4 h-4 text-emerald-500" />
-              タイムライン & テーブル操作
-            </div>
-            <div className="space-y-2.5">
-              {MOUSE_ITEMS.map((item) => (
-                <div
-                  key={item.action}
-                  className="pb-2 border-b border-slate-100 dark:border-slate-800/80"
-                >
-                  <div className="font-semibold text-slate-800 dark:text-slate-100">
-                    {item.action}
-                  </div>
-                  <div className="text-slate-500 dark:text-slate-400 mt-0.5">{item.desc}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+            <Box>
+              <HStack gap="1.5" fontWeight="bold" mb="3">
+                <MousePointerClick size={16} color="#10b981" />
+                <Text>タイムライン & テーブル操作</Text>
+              </HStack>
+              <VStack gap="2.5" align="stretch">
+                {MOUSE_ITEMS.map((item) => (
+                  <Box
+                    key={item.action}
+                    pb="2"
+                    borderBottomWidth="1px"
+                    borderColor="border.subtle"
+                  >
+                    <Text fontWeight="semibold">{item.action}</Text>
+                    <Text color="fg.muted" mt="0.5">
+                      {item.desc}
+                    </Text>
+                  </Box>
+                ))}
+              </VStack>
+            </Box>
+          </Grid>
+        </Modal.Body>
+      </Modal.Content>
+    </Modal.Root>
   );
 };

@@ -10,7 +10,7 @@ UI 層、状態管理層、純粋なドメインエンジン層、永続化・�
 
 ```mermaid
 flowchart TD
-    UI["UI 層 (React 19 + Tailwind CSS v4)"]
+    UI["UI 層 (React 19 + Yamada UI v2)"]
     WBS["WbsTable (インライン編集 / 行D&D / 仮想スクロール)"]
     Timeline["GanttTimeline (HTMLバー + SVG依存線 / Pointer操作)"]
     Inspector["TaskInspectorDrawer / Modals"]
@@ -98,8 +98,8 @@ src/
 │       ├── NewProjectModal.tsx     # 新規プロジェクト作成（テンプレート選択付）
 │       └── ShortcutsModal.tsx      # ショートカット・操作ガイド一覧
 ├── App.tsx                         # スプリットペイン統合・左右垂直スクロール同期・モバイル下部ナビバー
-├── main.tsx                        # エントリポイント
-└── index.css                       # Tailwind CSS v4 設定・カスタムスクロールバー
+├── main.tsx                        # エントリポイント（UIProvider ラップ）
+└── index.css                       # ビューポート・カスタムスクロールバー・印刷補助スタイル
 ```
 
 ---
@@ -130,7 +130,7 @@ erDiagram
 
 ### 永続化戦略
 - **プロジェクトデータ**: `projectStore` の変更アクションごとに 250ms デバウンスし、Dexie トランザクションでプロジェクト単位に一貫保存します。
-- **UI 設定**: テーマ（ライト/ダーク）、ズーム倍率、行密度、テーブル幅、各オーバーレイ表示状態は `localStorage` (`guntt_ui_prefs_v1`) に保存します。
+- **UI 設定**: ズーム倍率、行密度、テーブル幅、各オーバーレイ表示状態は `localStorage` (`guntt_ui_prefs_v1`) に保存し、カラーモード（ライト/ダーク）は Yamada UI の `UIProvider` / `useColorMode` で管理します。
 
 ---
 

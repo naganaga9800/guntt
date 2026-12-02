@@ -1,4 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
+import {
+  Badge,
+  Box,
+  Button,
+  Center,
+  Flex,
+  HStack,
+  IconButton,
+  Menu,
+  Separator,
+  Text,
+  Tooltip,
+  useColorMode,
+} from '@yamada-ui/react';
 import {
   Check,
   ChevronDown,
@@ -29,253 +43,258 @@ export const TopBar: React.FC = () => {
   const redo = useProjectStore((s) => s.redo);
   const saveBaseline = useProjectStore((s) => s.saveBaseline);
 
-  const darkMode = useUiStore((s) => s.darkMode);
-  const toggleDarkMode = useUiStore((s) => s.toggleDarkMode);
   const showBaseline = useUiStore((s) => s.showBaseline);
   const toggleBaseline = useUiStore((s) => s.toggleBaseline);
   const setActiveModal = useUiStore((s) => s.setActiveModal);
   const pushToast = useUiStore((s) => s.pushToast);
 
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [menuOpen]);
+  const { colorMode, toggleColorMode } = useColorMode();
 
   const handleDeleteProject = async (e: React.MouseEvent, projectId: string, name: string) => {
     e.stopPropagation();
     if (!window.confirm(`プロジェクト「${name}」を削除しますか？（元に戻せません）`)) return;
     await deleteProject(projectId);
-    setMenuOpen(false);
     pushToast(`「${name}」を削除しました`, 'info');
   };
 
   return (
-    <header className="h-12 shrink-0 flex items-center justify-between px-3 border-b border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-950 select-none z-30">
+    <Flex
+      as="header"
+      h="12"
+      flexShrink={0}
+      align="center"
+      justify="space-between"
+      px="3"
+      borderBottomWidth="1px"
+      borderColor="border"
+      bg="bg"
+      userSelect="none"
+      zIndex={30}
+    >
       {/* Left: Brand & Project Switcher */}
-      <div className="flex items-center gap-2.5 min-w-0">
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center shadow-sm shadow-indigo-500/30">
-            <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none">
+      <HStack gap="2" minW="0">
+        <HStack gap="2" flexShrink={0}>
+          <Center w="7" h="7" rounded="lg" bg="indigo.600" shadow="sm">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
               <rect x="3" y="5" width="10" height="3.2" rx="1.6" fill="white" />
               <rect x="7" y="10.4" width="14" height="3.2" rx="1.6" fill="#c7d2fe" />
               <rect x="11" y="15.8" width="9" height="3.2" rx="1.6" fill="#6ee7b7" />
             </svg>
-          </div>
-          <span className="font-bold text-sm tracking-tight text-slate-900 dark:text-white hidden sm:inline">
-            Guntt
-          </span>
-        </div>
-
-        <span className="text-slate-300 dark:text-slate-700 hidden sm:inline">/</span>
-
-        {/* Project Dropdown */}
-        <div className="relative min-w-0" ref={menuRef}>
-          <button
-            type="button"
-            onClick={() => setMenuOpen((o) => !o)}
-            className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition max-w-[140px] sm:max-w-[280px]"
+          </Center>
+          <Text
+            fontWeight="bold"
+            fontSize="sm"
+            letterSpacing="tight"
+            display={{ base: 'none', sm: 'inline' }}
           >
-            <span className="truncate">{currentProject?.name ?? '読み込み中...'}</span>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-          </button>
+            Guntt
+          </Text>
+        </HStack>
 
-          {menuOpen && (
-            <div className="absolute left-0 top-full mt-1.5 w-72 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl py-1.5 z-50">
-              <div className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                プロジェクト切替 ({projects.length})
-              </div>
-              <div className="max-h-64 overflow-y-auto py-1">
-                {projects.map((p) => {
-                  const isCurrent = p.id === currentProject?.id;
-                  return (
-                    <div
-                      key={p.id}
-                      onClick={() => {
-                        void switchProject(p.id);
-                        setMenuOpen(false);
-                      }}
-                      className={`group flex items-center justify-between px-3 py-2 text-sm cursor-pointer transition ${
-                        isCurrent
-                          ? 'bg-indigo-50/80 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 font-medium'
-                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Check
-                          className={`w-3.5 h-3.5 shrink-0 ${
-                            isCurrent ? 'opacity-100 text-indigo-600 dark:text-indigo-400' : 'opacity-0'
-                          }`}
-                        />
-                        <span className="truncate">{p.name}</span>
-                      </div>
-                      {projects.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={(e) => void handleDeleteProject(e, p.id, p.name)}
-                          className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-red-50 dark:hover:bg-red-950/50 text-slate-400 hover:text-red-600 transition"
-                          title="プロジェクトを削除"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="border-t border-slate-100 dark:border-slate-800 mt-1 pt-1 px-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setActiveModal('newProject');
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition"
-                >
-                  <FolderPlus className="w-4 h-4" />
-                  新規プロジェクトを作成
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+        <Text color="fg.subtle" display={{ base: 'none', sm: 'inline' }}>
+          /
+        </Text>
 
-        {/* Save indicator */}
-        <span
-          className={`hidden md:inline-flex items-center gap-1.5 text-[11px] px-2 py-0.5 rounded-full font-medium ${
+        {/* Project Menu */}
+        <Menu.Root>
+          <Menu.Trigger>
+            <Button
+              variant="ghost"
+              size="sm"
+              px="2"
+              maxW={{ base: '150px', sm: '280px' }}
+              endIcon={<ChevronDown size={14} />}
+              fontWeight="semibold"
+              fontSize={{ base: 'xs', sm: 'sm' }}
+            >
+              <Text truncated>{currentProject?.name ?? '読み込み中...'}</Text>
+            </Button>
+          </Menu.Trigger>
+          <Menu.Content minW="270px" zIndex={60}>
+            <Menu.Label fontSize="xs" color="fg.muted">
+              プロジェクト切替 ({projects.length})
+            </Menu.Label>
+            <Box maxH="240px" overflowY="auto">
+              {projects.map((p) => {
+                const isCurrent = p.id === currentProject?.id;
+                return (
+                  <Menu.Item
+                    key={p.id}
+                    onClick={() => void switchProject(p.id)}
+                    justifyContent="space-between"
+                    bg={isCurrent ? 'indigo.subtle' : undefined}
+                    color={isCurrent ? 'indigo.fg' : undefined}
+                    fontWeight={isCurrent ? 'semibold' : 'normal'}
+                  >
+                    <HStack gap="2" minW="0" flex="1">
+                      <Box opacity={isCurrent ? 1 : 0} flexShrink={0}>
+                        <Check size={14} />
+                      </Box>
+                      <Text truncated fontSize="sm">
+                        {p.name}
+                      </Text>
+                    </HStack>
+                    {projects.length > 1 && (
+                      <IconButton
+                        size="xs"
+                        variant="ghost"
+                        colorScheme="red"
+                        aria-label="プロジェクトを削除"
+                        icon={<Trash2 size={13} />}
+                        onClick={(e) => void handleDeleteProject(e, p.id, p.name)}
+                      />
+                    )}
+                  </Menu.Item>
+                );
+              })}
+            </Box>
+            <Menu.Separator />
+            <Menu.Item
+              color="indigo.fg"
+              fontWeight="medium"
+              onClick={() => setActiveModal('newProject')}
+            >
+              <HStack gap="2">
+                <FolderPlus size={15} />
+                <Text fontSize="sm">新規プロジェクトを作成</Text>
+              </HStack>
+            </Menu.Item>
+          </Menu.Content>
+        </Menu.Root>
+
+        {/* Save Status Badge */}
+        <Badge
+          display={{ base: 'none', md: 'inline-flex' }}
+          size="sm"
+          variant="subtle"
+          fullRounded
+          colorScheme={
             saveStatus === 'saved'
-              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400'
+              ? 'emerald'
               : saveStatus === 'saving'
-                ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400'
-                : 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-400'
-          }`}
+                ? 'amber'
+                : 'red'
+          }
         >
-          <span
-            className={`w-1.5 h-1.5 rounded-full ${
-              saveStatus === 'saved'
-                ? 'bg-emerald-500'
-                : saveStatus === 'saving'
-                  ? 'bg-amber-500 animate-pulse'
-                  : 'bg-red-500'
-            }`}
-          />
           {saveStatus === 'saved' ? '保存済' : saveStatus === 'saving' ? '保存中' : '保存エラー'}
-        </span>
-      </div>
+        </Badge>
+      </HStack>
 
       {/* Right: Actions */}
-      <div className="flex items-center gap-1">
+      <HStack gap="1">
         {/* Undo / Redo */}
-        <div className="flex items-center mr-1 border-r border-slate-200 dark:border-slate-800 pr-2 gap-0.5">
-          <button
-            type="button"
-            disabled={historyPastCount === 0}
-            onClick={() => {
-              if (undo()) pushToast('操作を元に戻しました', 'info');
-            }}
-            title={`元に戻す (Ctrl+Z) [${historyPastCount}]`}
-            className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition"
-          >
-            <Undo2 className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            disabled={historyFutureCount === 0}
-            onClick={() => {
-              if (redo()) pushToast('操作をやり直しました', 'info');
-            }}
-            title={`やり直す (Ctrl+Y) [${historyFutureCount}]`}
-            className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition"
-          >
-            <Redo2 className="w-4 h-4" />
-          </button>
-        </div>
+        <HStack gap="0.5">
+          <Tooltip content={`元に戻す (Ctrl+Z) [${historyPastCount}]`}>
+            <IconButton
+              size="xs"
+              variant="ghost"
+              aria-label="元に戻す"
+              disabled={historyPastCount === 0}
+              onClick={() => {
+                if (undo()) pushToast('操作を元に戻しました', 'info');
+              }}
+              icon={<Undo2 size={15} />}
+            />
+          </Tooltip>
+          <Tooltip content={`やり直す (Ctrl+Y) [${historyFutureCount}]`}>
+            <IconButton
+              size="xs"
+              variant="ghost"
+              aria-label="やり直す"
+              disabled={historyFutureCount === 0}
+              onClick={() => {
+                if (redo()) pushToast('操作をやり直しました', 'info');
+              }}
+              icon={<Redo2 size={15} />}
+            />
+          </Tooltip>
+        </HStack>
+
+        <Separator orientation="vertical" h="5" mx="1" />
 
         {/* Baseline quick toggle */}
-        <button
-          type="button"
-          onClick={() => {
-            if (!showBaseline) {
-              const hasAny = useProjectStore
-                .getState()
-                .tasks.some((t) => Boolean(t.baselineStartDate));
-              if (!hasAny) {
-                saveBaseline();
-                pushToast('現在のスケジュールを基準線（ベースライン）として記録しました', 'success', true);
+        <Tooltip content="基準線（ベースライン）比較の表示切替">
+          <Button
+            display={{ base: 'none', lg: 'inline-flex' }}
+            size="xs"
+            variant={showBaseline ? 'subtle' : 'ghost'}
+            colorScheme={showBaseline ? 'indigo' : undefined}
+            startIcon={<GitBranch size={13} />}
+            onClick={() => {
+              if (!showBaseline) {
+                const hasAny = useProjectStore
+                  .getState()
+                  .tasks.some((t) => Boolean(t.baselineStartDate));
+                if (!hasAny) {
+                  saveBaseline();
+                  pushToast('現在のスケジュールを基準線（ベースライン）として記録しました', 'success', true);
+                }
               }
-            }
-            toggleBaseline();
-          }}
-          title="基準線（ベースライン）比較の表示切替"
-          className={`hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${
-            showBaseline
-              ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <GitBranch className="w-3.5 h-3.5" />
-          基準線
-        </button>
+              toggleBaseline();
+            }}
+          >
+            基準線
+          </Button>
+        </Tooltip>
 
         {/* Import / Export */}
-        <button
-          type="button"
-          onClick={() => setActiveModal('io')}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-          title="JSON / CSV 入出力・PNG / PDF 出力"
-        >
-          <Download className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">入出力</span>
-        </button>
+        <Tooltip content="JSON / CSV 入出力・PNG / PDF 出力">
+          <Button
+            size="xs"
+            variant="ghost"
+            px={{ base: '1.5', sm: '2.5' }}
+            startIcon={<Download size={14} />}
+            onClick={() => setActiveModal('io')}
+          >
+            <Text display={{ base: 'none', sm: 'inline' }}>入出力</Text>
+          </Button>
+        </Tooltip>
 
-        {/* Project Settings */}
-        <button
-          type="button"
-          onClick={() => setActiveModal('settings')}
-          className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-          title="プロジェクト・メンバー・稼働日設定"
-        >
-          <Settings className="w-4 h-4" />
-        </button>
+        {/* Settings */}
+        <Tooltip content="プロジェクト・メンバー・稼働日設定">
+          <IconButton
+            size="xs"
+            variant="ghost"
+            aria-label="プロジェクト設定"
+            onClick={() => setActiveModal('settings')}
+            icon={<Settings size={15} />}
+          />
+        </Tooltip>
 
-        {/* New project quick icon */}
-        <button
-          type="button"
-          onClick={() => setActiveModal('newProject')}
-          className="hidden sm:inline-flex p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-          title="新規プロジェクト作成"
-        >
-          <Plus className="w-4 h-4" />
-        </button>
+        {/* New project */}
+        <Tooltip content="新規プロジェクト作成">
+          <IconButton
+            display={{ base: 'none', sm: 'inline-flex' }}
+            size="xs"
+            variant="ghost"
+            aria-label="新規プロジェクト作成"
+            onClick={() => setActiveModal('newProject')}
+            icon={<Plus size={15} />}
+          />
+        </Tooltip>
 
-        {/* Shortcuts Help */}
-        <button
-          type="button"
-          onClick={() => setActiveModal('shortcuts')}
-          className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-          title="キーボードショートカット・操作ガイド (?)"
-        >
-          <HelpCircle className="w-4 h-4" />
-        </button>
+        {/* Shortcuts */}
+        <Tooltip content="キーボードショートカット・操作ガイド (?)">
+          <IconButton
+            size="xs"
+            variant="ghost"
+            aria-label="操作ガイド"
+            onClick={() => setActiveModal('shortcuts')}
+            icon={<HelpCircle size={15} />}
+          />
+        </Tooltip>
 
-        {/* Theme toggle */}
-        <button
-          type="button"
-          onClick={toggleDarkMode}
-          className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-          title={darkMode ? 'ライトモードへ切替' : 'ダークモードへ切替'}
-        >
-          {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
-        </button>
-      </div>
-    </header>
+        {/* Color Mode Toggle */}
+        <Tooltip content={colorMode === 'dark' ? 'ライトモードへ切替' : 'ダークモードへ切替'}>
+          <IconButton
+            size="xs"
+            variant="ghost"
+            aria-label="テーマ切替"
+            onClick={toggleColorMode}
+            icon={colorMode === 'dark' ? <Sun size={15} color="#fbbf24" /> : <Moon size={15} />}
+          />
+        </Tooltip>
+      </HStack>
+    </Flex>
   );
 };

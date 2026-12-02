@@ -1,5 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Box,
+  Button,
+  Center,
+  Checkbox,
+  Flex,
+  HStack,
+  IconButton,
+  Input,
+  Popover,
+  Progress,
+  Text,
+  Tooltip,
+  VStack,
+} from '@yamada-ui/react';
+import {
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
@@ -61,13 +76,11 @@ export const WbsTable: React.FC<WbsTableProps> = ({
     taskId: string;
     position: DropPosition;
   } | null>(null);
-  const [assigneePopoverTaskId, setAssigneePopoverTaskId] = useState<string | null>(null);
   const [newMemberName, setNewMemberName] = useState('');
 
   const members = currentProject?.members ?? [];
   const memberMap = new Map<string, Member>(members.map((m) => [m.id, m]));
   const orderedIds = rows.map((r) => r.task.id);
-
   const anyExpanded = rows.some((r) => r.hasChildren && !r.task.collapsed);
 
   // 仮想スクロール範囲
@@ -137,41 +150,79 @@ export const WbsTable: React.FC<WbsTableProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-slate-950 select-none">
-      {/* Sticky Column Header (height = 52px to match Timeline 2-tier header) */}
-      <div className="h-[52px] shrink-0 flex items-center border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/90 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+    <Flex direction="column" h="full" bg="bg" userSelect="none">
+      {/* Sticky Column Header (52px to match Timeline 2-tier header) */}
+      <Flex
+        h="52px"
+        flexShrink={0}
+        align="center"
+        borderBottomWidth="1px"
+        borderColor="border"
+        bg="bg.subtle"
+        fontSize="11px"
+        fontWeight="semibold"
+        color="fg.muted"
+      >
         {!compactMobileSplit && (
-          <div className="w-6 shrink-0 flex items-center justify-center">
-            <button
-              type="button"
-              onClick={() => setAllCollapsed(anyExpanded)}
-              title={anyExpanded ? 'すべて折りたたむ' : 'すべて展開'}
-              className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-            >
-              {anyExpanded ? (
-                <ChevronsDownUp className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronsUpDown className="w-3.5 h-3.5" />
-              )}
-            </button>
-          </div>
+          <Center w="6" flexShrink={0}>
+            <Tooltip content={anyExpanded ? 'すべて折りたたむ' : 'すべて展開'}>
+              <IconButton
+                size="xs"
+                variant="ghost"
+                minW="5"
+                h="5"
+                aria-label="折りたたみ切替"
+                onClick={() => setAllCollapsed(anyExpanded)}
+                icon={anyExpanded ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />}
+              />
+            </Tooltip>
+          </Center>
         )}
-        {!compactMobileSplit && <div className="w-11 shrink-0 px-1 text-center">WBS</div>}
-        <div className="flex-1 min-w-0 px-2 truncate">タスク名</div>
-        {!compactMobileSplit && <div className="w-20 shrink-0 px-1.5 hidden sm:block">担当</div>}
-        {!compactMobileSplit && <div className="w-[74px] shrink-0 px-1 text-center hidden md:block">開始</div>}
-        {!compactMobileSplit && <div className="w-[74px] shrink-0 px-1 text-center hidden md:block">終了</div>}
-        {!compactMobileSplit && <div className="w-12 shrink-0 px-1 text-right hidden lg:block">営業日</div>}
-        {!compactMobileSplit && <div className="w-16 shrink-0 px-2 text-right">進捗</div>}
-      </div>
+        {!compactMobileSplit && (
+          <Box w="11" flexShrink={0} px="1" textAlign="center">
+            WBS
+          </Box>
+        )}
+        <Box flex="1" minW="0" px="2" truncated>
+          タスク名
+        </Box>
+        {!compactMobileSplit && (
+          <Box w="20" flexShrink={0} px="1.5" display={{ base: 'none', sm: 'block' }}>
+            担当
+          </Box>
+        )}
+        {!compactMobileSplit && (
+          <Box w="74px" flexShrink={0} px="1" textAlign="center" display={{ base: 'none', md: 'block' }}>
+            開始
+          </Box>
+        )}
+        {!compactMobileSplit && (
+          <Box w="74px" flexShrink={0} px="1" textAlign="center" display={{ base: 'none', md: 'block' }}>
+            終了
+          </Box>
+        )}
+        {!compactMobileSplit && (
+          <Box w="12" flexShrink={0} px="1" textAlign="right" display={{ base: 'none', lg: 'block' }}>
+            営業日
+          </Box>
+        )}
+        {!compactMobileSplit && (
+          <Box w="16" flexShrink={0} px="2" textAlign="right">
+            進捗
+          </Box>
+        )}
+      </Flex>
 
       {/* Scrollable Body */}
-      <div
+      <Box
         ref={scrollContainerRef}
         onScroll={onScroll}
-        className="flex-1 overflow-y-auto overflow-x-hidden relative"
+        flex="1"
+        overflowY="auto"
+        overflowX="hidden"
+        position="relative"
       >
-        <div style={{ height: topSpacer }} />
+        <Box h={`${topSpacer}px`} />
 
         {visibleSlice.map((row) => {
           const { task } = row;
@@ -187,7 +238,7 @@ export const WbsTable: React.FC<WbsTableProps> = ({
             editingCell?.taskId === task.id && editingCell?.column === col;
 
           return (
-            <div
+            <Flex
               key={task.id}
               draggable={!compactMobileSplit}
               onDragStart={(e) => handleDragStart(e, task.id)}
@@ -200,86 +251,134 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                 setDragTaskId(null);
                 setDropIndicator(null);
               }}
-              style={{ height: rowHeight }}
-              className={`group relative flex items-center border-b border-slate-100 dark:border-slate-800/80 text-xs transition-colors ${
-                isSelected
-                  ? 'bg-indigo-50/80 dark:bg-indigo-500/15'
-                  : 'hover:bg-slate-50/90 dark:hover:bg-slate-900/70'
-              } ${row.isAncestorOnly ? 'opacity-55' : ''} ${
-                dropPos === 'inside' ? 'ring-2 ring-inset ring-indigo-500 bg-indigo-50/60 dark:bg-indigo-500/20' : ''
-              }`}
+              h={`${rowHeight}px`}
+              position="relative"
+              align="center"
+              borderBottomWidth="1px"
+              borderColor="border.subtle"
+              fontSize="xs"
+              bg={
+                dropPos === 'inside'
+                  ? 'indigo.subtle'
+                  : isSelected
+                    ? 'indigo.subtle'
+                    : undefined
+              }
+              _hover={{ bg: isSelected ? 'indigo.subtle' : 'bg.subtle' }}
+              opacity={row.isAncestorOnly ? 0.55 : 1}
+              boxShadow={dropPos === 'inside' ? 'inset 0 0 0 2px #6366f1' : undefined}
+              css={{
+                '&:hover .row-quick-actions': { opacity: 1 },
+              }}
             >
               {/* Drop indicator lines */}
               {dropPos === 'before' && (
-                <div className="absolute left-0 right-0 top-0 h-0.5 bg-indigo-500 z-20 pointer-events-none" />
+                <Box
+                  position="absolute"
+                  left="0"
+                  right="0"
+                  top="0"
+                  h="2px"
+                  bg="indigo.500"
+                  zIndex={20}
+                  pointerEvents="none"
+                />
               )}
               {dropPos === 'after' && (
-                <div className="absolute left-0 right-0 bottom-0 h-0.5 bg-indigo-500 z-20 pointer-events-none" />
+                <Box
+                  position="absolute"
+                  left="0"
+                  right="0"
+                  bottom="0"
+                  h="2px"
+                  bg="indigo.500"
+                  zIndex={20}
+                  pointerEvents="none"
+                />
               )}
 
               {/* Drag Handle */}
               {!compactMobileSplit && (
-                <div
-                  className="w-6 shrink-0 h-full flex items-center justify-center text-slate-300 dark:text-slate-600 group-hover:text-slate-500 cursor-grab active:cursor-grabbing"
+                <Center
+                  w="6"
+                  flexShrink={0}
+                  h="full"
+                  color="fg.subtle"
+                  cursor="grab"
+                  _active={{ cursor: 'grabbing' }}
                   title="ドラッグして並び替え・階層移動"
                 >
-                  <GripVertical className="w-3.5 h-3.5" />
-                </div>
+                  <GripVertical size={13} />
+                </Center>
               )}
 
               {/* WBS Number */}
               {!compactMobileSplit && (
-                <div
+                <Box
+                  w="11"
+                  flexShrink={0}
+                  px="1"
+                  textAlign="center"
+                  fontFamily="mono"
+                  fontSize="11px"
+                  color="fg.muted"
+                  truncated
                   onClick={(e) => handleRowClick(e, task.id, 'wbs')}
-                  className="w-11 shrink-0 px-1 text-center font-mono text-[11px] text-slate-400 dark:text-slate-500 truncate"
                 >
                   {row.wbsNumber}
-                </div>
+                </Box>
               )}
 
-              {/* Title Cell (hierarchical) */}
-              <div
+              {/* Title Cell */}
+              <Flex
+                flex="1"
+                minW="0"
+                h="full"
+                align="center"
+                gap="1"
+                pr="1"
+                overflow="hidden"
                 onClick={(e) => handleRowClick(e, task.id, 'title')}
                 onDoubleClick={() => setEditingCell({ taskId: task.id, column: 'title' })}
-                className={`flex-1 min-w-0 h-full flex items-center gap-1 pr-1 overflow-hidden ${
-                  isCellFocused('title')
-                    ? 'ring-2 ring-inset ring-indigo-500/80 rounded-sm'
-                    : ''
-                }`}
+                boxShadow={isCellFocused('title') ? 'inset 0 0 0 2px #6366f1' : undefined}
+                rounded="sm"
                 style={{
                   paddingLeft: `${(compactMobileSplit ? 4 : 6) + row.depth * (compactMobileSplit ? 10 : 16)}px`,
                 }}
               >
-                {/* Collapse Toggle */}
                 {row.hasChildren ? (
-                  <button
-                    type="button"
+                  <IconButton
+                    size="xs"
+                    variant="ghost"
+                    minW="4"
+                    w="4"
+                    h="4"
+                    p="0"
+                    flexShrink={0}
+                    aria-label="展開・折りたたみ"
                     onClick={(e) => {
                       e.stopPropagation();
                       toggleCollapse(task.id);
                     }}
-                    className="w-4 h-4 shrink-0 flex items-center justify-center rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500"
-                  >
-                    {task.collapsed ? (
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    )}
-                  </button>
+                    icon={task.collapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                  />
                 ) : (
-                  <span className="w-4 shrink-0 flex items-center justify-center">
+                  <Center w="4" flexShrink={0}>
                     {isMilestone ? (
-                      <Diamond className="w-3 h-3 text-amber-500 fill-amber-500/30" />
+                      <Diamond size={12} color="#f59e0b" fill="rgba(245, 158, 11, 0.28)" />
                     ) : (
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
+                      <Box
+                        w="2"
+                        h="2"
+                        rounded="full"
+                        flexShrink={0}
                         style={{
                           backgroundColor:
                             task.color || currentProject?.settings.defaultTaskColor || '#4f46e5',
                         }}
                       />
                     )}
-                  </span>
+                  </Center>
                 )}
 
                 {isCellEditing('title') ? (
@@ -295,301 +394,425 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                     onCancel={() => setEditingCell(null)}
                   />
                 ) : (
-                  <span
-                    className={`truncate flex-1 ${
-                      isSummary
-                        ? 'font-semibold text-slate-900 dark:text-slate-100'
-                        : 'text-slate-700 dark:text-slate-200'
-                    }`}
+                  <Text
+                    truncated
+                    flex="1"
+                    fontWeight={isSummary ? 'semibold' : 'normal'}
+                    color={isSummary ? 'fg' : 'fg.emphasized'}
                     title={task.title}
                   >
                     {task.title}
-                  </span>
+                  </Text>
                 )}
 
                 {showCriticalPath && row.isCritical && (
-                  <Flame
-                    className="w-3 h-3 shrink-0 text-rose-500"
-                    aria-label="クリティカルパス"
-                  />
+                  <Box flexShrink={0} color="fg.error" aria-label="クリティカルパス">
+                    <Flame size={12} />
+                  </Box>
                 )}
 
-                {/* Hover / Selected Quick Actions */}
-                <div
-                  className={`${
-                    isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-                  } flex items-center gap-0.5 shrink-0 transition-opacity`}
+                {/* Quick Actions */}
+                <HStack
+                  className="row-quick-actions"
+                  gap="0.5"
+                  flexShrink={0}
+                  opacity={isSelected ? 1 : 0}
+                  transition="opacity 0.15s"
                 >
                   {!compactMobileSplit && (
-                    <button
-                      type="button"
+                    <Tooltip content="子タスクを追加">
+                      <IconButton
+                        size="xs"
+                        variant="ghost"
+                        minW="5"
+                        w="5"
+                        h="5"
+                        p="0"
+                        aria-label="子タスクを追加"
+                        icon={<Plus size={12} />}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const child = addTask({ parentId: task.id });
+                          if (child) {
+                            selectTask(child.id, 'replace');
+                            setFocusedCell({ taskId: child.id, column: 'title' });
+                            setEditingCell({ taskId: child.id, column: 'title' });
+                          }
+                        }}
+                      />
+                    </Tooltip>
+                  )}
+                  <Tooltip content="詳細パネルを開く">
+                    <IconButton
+                      size="xs"
+                      variant="ghost"
+                      minW="5"
+                      w="5"
+                      h="5"
+                      p="0"
+                      aria-label="詳細パネルを開く"
+                      icon={<PanelRightOpen size={12} />}
                       onClick={(e) => {
                         e.stopPropagation();
-                        const child = addTask({ parentId: task.id });
-                        if (child) {
-                          selectTask(child.id, 'replace');
-                          setFocusedCell({ taskId: child.id, column: 'title' });
-                          setEditingCell({ taskId: child.id, column: 'title' });
-                        }
+                        openInspector(task.id);
                       }}
-                      className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-indigo-600"
-                      title="子タスクを追加"
-                    >
-                      <Plus className="w-3 h-3" />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openInspector(task.id);
-                    }}
-                    className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-indigo-600"
-                    title="詳細パネルを開く"
-                  >
-                    <PanelRightOpen className="w-3 h-3" />
-                  </button>
-                </div>
-              </div>
+                    />
+                  </Tooltip>
+                </HStack>
+              </Flex>
 
-              {/* Assignee Cell */}
+              {/* Assignee Cell with Yamada UI Popover */}
               {!compactMobileSplit && (
-              <div
-                onClick={(e) => {
-                  handleRowClick(e, task.id, 'assignee');
-                  setAssigneePopoverTaskId(
-                    assigneePopoverTaskId === task.id ? null : task.id
-                  );
-                }}
-                className={`relative w-20 shrink-0 h-full px-1.5 hidden sm:flex items-center cursor-pointer ${
-                  isCellFocused('assignee')
-                    ? 'ring-2 ring-inset ring-indigo-500/80 rounded-sm'
-                    : ''
-                }`}
-              >
-                {task.assigneeIds.length === 0 ? (
-                  <span className="text-slate-300 dark:text-slate-600 text-[11px]">—</span>
-                ) : (
-                  <div className="flex items-center -space-x-1 overflow-hidden">
-                    {task.assigneeIds.slice(0, 3).map((mId) => {
-                      const m = memberMap.get(mId);
-                      if (!m) return null;
-                      return (
-                        <span
-                          key={m.id}
-                          title={m.name}
-                          className="inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-bold text-white ring-1 ring-white dark:ring-slate-900 shrink-0"
-                          style={{ backgroundColor: m.color }}
+                <Box
+                  w="20"
+                  flexShrink={0}
+                  h="full"
+                  px="1.5"
+                  display={{ base: 'none', sm: 'flex' }}
+                  alignItems="center"
+                  boxShadow={isCellFocused('assignee') ? 'inset 0 0 0 2px #6366f1' : undefined}
+                  rounded="sm"
+                  onClick={(e) => handleRowClick(e, task.id, 'assignee')}
+                >
+                  <Popover.Root>
+                    <Popover.Trigger>
+                      <Flex
+                        w="full"
+                        h="full"
+                        align="center"
+                        cursor="pointer"
+                        overflow="hidden"
+                      >
+                        {task.assigneeIds.length === 0 ? (
+                          <Text color="fg.subtle" fontSize="11px">
+                            —
+                          </Text>
+                        ) : (
+                          <HStack gap="0" overflow="hidden">
+                            {task.assigneeIds.slice(0, 3).map((mId, idx) => {
+                              const m = memberMap.get(mId);
+                              if (!m) return null;
+                              return (
+                                <Center
+                                  key={m.id}
+                                  title={m.name}
+                                  w="5"
+                                  h="5"
+                                  rounded="full"
+                                  fontSize="10px"
+                                  fontWeight="bold"
+                                  color="white"
+                                  flexShrink={0}
+                                  ml={idx > 0 ? '-1' : '0'}
+                                  borderWidth="1px"
+                                  borderColor="bg"
+                                  style={{ backgroundColor: m.color }}
+                                >
+                                  {m.name.slice(0, 1)}
+                                </Center>
+                              );
+                            })}
+                            {task.assigneeIds.length === 1 && (
+                              <Text pl="1.5" truncated fontSize="11px" color="fg.emphasized">
+                                {memberMap.get(task.assigneeIds[0])?.name.split(' ')[0]}
+                              </Text>
+                            )}
+                          </HStack>
+                        )}
+                      </Flex>
+                    </Popover.Trigger>
+                    <Popover.Content w="220px" zIndex={60} onClick={(e) => e.stopPropagation()}>
+                      <Popover.Body p="2.5">
+                        <Text fontSize="11px" fontWeight="semibold" color="fg.muted" mb="1.5">
+                          担当者を選択
+                        </Text>
+                        <VStack maxH="160px" overflowY="auto" gap="1" align="stretch">
+                          {members.map((m) => {
+                            const checked = task.assigneeIds.includes(m.id);
+                            return (
+                              <Checkbox
+                                key={m.id}
+                                size="sm"
+                                checked={checked}
+                                onChange={() => {
+                                  const next = checked
+                                    ? task.assigneeIds.filter((id) => id !== m.id)
+                                    : [...task.assigneeIds, m.id];
+                                  updateTask(task.id, { assigneeIds: next });
+                                }}
+                              >
+                                <HStack gap="1.5">
+                                  <Box
+                                    w="2.5"
+                                    h="2.5"
+                                    rounded="full"
+                                    flexShrink={0}
+                                    style={{ backgroundColor: m.color }}
+                                  />
+                                  <Text fontSize="xs" truncated>
+                                    {m.name}
+                                  </Text>
+                                </HStack>
+                              </Checkbox>
+                            );
+                          })}
+                        </VStack>
+                        <Box
+                          as="form"
+                          mt="2"
+                          pt="2"
+                          borderTopWidth="1px"
+                          borderColor="border.subtle"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const created = addMember(newMemberName);
+                            if (created) {
+                              updateTask(task.id, {
+                                assigneeIds: [...task.assigneeIds, created.id],
+                              });
+                              setNewMemberName('');
+                            }
+                          }}
                         >
-                          {m.name.slice(0, 1)}
-                        </span>
-                      );
-                    })}
-                    {task.assigneeIds.length === 1 && (
-                      <span className="pl-2 truncate text-[11px] text-slate-600 dark:text-slate-300">
-                        {memberMap.get(task.assigneeIds[0])?.name.split(' ')[0]}
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                {assigneePopoverTaskId === task.id && (
-                  <AssigneePopover
-                    members={members}
-                    selectedIds={task.assigneeIds}
-                    newMemberName={newMemberName}
-                    setNewMemberName={setNewMemberName}
-                    onToggle={(mId) => {
-                      const exists = task.assigneeIds.includes(mId);
-                      const next = exists
-                        ? task.assigneeIds.filter((id) => id !== mId)
-                        : [...task.assigneeIds, mId];
-                      updateTask(task.id, { assigneeIds: next });
-                    }}
-                    onCreateMember={() => {
-                      const created = addMember(newMemberName);
-                      if (created) {
-                        updateTask(task.id, {
-                          assigneeIds: [...task.assigneeIds, created.id],
-                        });
-                        setNewMemberName('');
-                      }
-                    }}
-                    onClose={() => setAssigneePopoverTaskId(null)}
-                  />
-                )}
-              </div>
+                          <HStack gap="1">
+                            <Input
+                              size="xs"
+                              flex="1"
+                              minW="0"
+                              enterKeyHint="done"
+                              fontSize={{ base: 'md', sm: 'xs' }}
+                              value={newMemberName}
+                              onChange={(e) => setNewMemberName(e.target.value)}
+                              onKeyDown={(e) => e.stopPropagation()}
+                              placeholder="新規メンバー..."
+                            />
+                            <IconButton
+                              type="submit"
+                              size="xs"
+                              colorScheme="indigo"
+                              variant="solid"
+                              flexShrink={0}
+                              aria-label="メンバーを追加"
+                              icon={<UserPlus size={13} />}
+                            />
+                          </HStack>
+                        </Box>
+                      </Popover.Body>
+                    </Popover.Content>
+                  </Popover.Root>
+                </Box>
               )}
 
               {/* Start Date Cell */}
               {!compactMobileSplit && (
-              <div
-                onClick={(e) => {
-                  handleRowClick(e, task.id, 'startDate');
-                  if (!isSummary) setEditingCell({ taskId: task.id, column: 'startDate' });
-                }}
-                className={`w-[74px] shrink-0 h-full px-1 hidden md:flex items-center justify-center font-mono text-[11px] ${
-                  isSummary
-                    ? 'text-slate-400 dark:text-slate-500 italic'
-                    : 'text-slate-600 dark:text-slate-300 cursor-pointer'
-                } ${
-                  isCellFocused('startDate')
-                    ? 'ring-2 ring-inset ring-indigo-500/80 rounded-sm'
-                    : ''
-                }`}
-                title={isSummary ? '子タスクから自動集計' : row.startDate}
-              >
-                {!isSummary && isCellEditing('startDate') ? (
-                  <InlineDateInput
-                    initialValue={row.startDate}
-                    onCommit={(val) => {
-                      if (val && val !== task.startDate) {
-                        updateTask(task.id, { startDate: val });
-                      }
-                      setEditingCell(null);
-                    }}
-                    onCancel={() => setEditingCell(null)}
-                  />
-                ) : (
-                  formatShortDate(row.startDate)
-                )}
-              </div>
+                <Center
+                  w="74px"
+                  flexShrink={0}
+                  h="full"
+                  px="1"
+                  display={{ base: 'none', md: 'flex' }}
+                  fontFamily="mono"
+                  fontSize="11px"
+                  color={isSummary ? 'fg.subtle' : 'fg.emphasized'}
+                  fontStyle={isSummary ? 'italic' : 'normal'}
+                  cursor={isSummary ? 'default' : 'pointer'}
+                  boxShadow={isCellFocused('startDate') ? 'inset 0 0 0 2px #6366f1' : undefined}
+                  rounded="sm"
+                  title={isSummary ? '子タスクから自動集計' : row.startDate}
+                  onClick={(e) => {
+                    handleRowClick(e, task.id, 'startDate');
+                    if (!isSummary) setEditingCell({ taskId: task.id, column: 'startDate' });
+                  }}
+                >
+                  {!isSummary && isCellEditing('startDate') ? (
+                    <InlineDateInput
+                      initialValue={row.startDate}
+                      onCommit={(val) => {
+                        if (val && val !== task.startDate) {
+                          updateTask(task.id, { startDate: val });
+                        }
+                        setEditingCell(null);
+                      }}
+                      onCancel={() => setEditingCell(null)}
+                    />
+                  ) : (
+                    formatShortDate(row.startDate)
+                  )}
+                </Center>
               )}
 
               {/* End Date Cell */}
               {!compactMobileSplit && (
-              <div
-                onClick={(e) => {
-                  handleRowClick(e, task.id, 'endDate');
-                  if (!isSummary && !isMilestone) {
-                    setEditingCell({ taskId: task.id, column: 'endDate' });
+                <Center
+                  w="74px"
+                  flexShrink={0}
+                  h="full"
+                  px="1"
+                  display={{ base: 'none', md: 'flex' }}
+                  fontFamily="mono"
+                  fontSize="11px"
+                  color={isSummary || isMilestone ? 'fg.subtle' : 'fg.emphasized'}
+                  fontStyle={isSummary || isMilestone ? 'italic' : 'normal'}
+                  cursor={isSummary || isMilestone ? 'default' : 'pointer'}
+                  boxShadow={isCellFocused('endDate') ? 'inset 0 0 0 2px #6366f1' : undefined}
+                  rounded="sm"
+                  title={
+                    isSummary
+                      ? '子タスクから自動集計'
+                      : isMilestone
+                        ? 'マイルストーン（開始日と同一）'
+                        : row.endDate
                   }
-                }}
-                className={`w-[74px] shrink-0 h-full px-1 hidden md:flex items-center justify-center font-mono text-[11px] ${
-                  isSummary || isMilestone
-                    ? 'text-slate-400 dark:text-slate-500 italic'
-                    : 'text-slate-600 dark:text-slate-300 cursor-pointer'
-                } ${
-                  isCellFocused('endDate')
-                    ? 'ring-2 ring-inset ring-indigo-500/80 rounded-sm'
-                    : ''
-                }`}
-                title={
-                  isSummary
-                    ? '子タスクから自動集計'
-                    : isMilestone
-                      ? 'マイルストーン（開始日と同一）'
-                      : row.endDate
-                }
-              >
-                {!isSummary && !isMilestone && isCellEditing('endDate') ? (
-                  <InlineDateInput
-                    initialValue={row.endDate}
-                    onCommit={(val) => {
-                      if (val && val !== task.endDate) {
-                        updateTask(task.id, { endDate: val });
-                      }
-                      setEditingCell(null);
-                    }}
-                    onCancel={() => setEditingCell(null)}
-                  />
-                ) : (
-                  formatShortDate(row.endDate)
-                )}
-              </div>
+                  onClick={(e) => {
+                    handleRowClick(e, task.id, 'endDate');
+                    if (!isSummary && !isMilestone) {
+                      setEditingCell({ taskId: task.id, column: 'endDate' });
+                    }
+                  }}
+                >
+                  {!isSummary && !isMilestone && isCellEditing('endDate') ? (
+                    <InlineDateInput
+                      initialValue={row.endDate}
+                      onCommit={(val) => {
+                        if (val && val !== task.endDate) {
+                          updateTask(task.id, { endDate: val });
+                        }
+                        setEditingCell(null);
+                      }}
+                      onCancel={() => setEditingCell(null)}
+                    />
+                  ) : (
+                    formatShortDate(row.endDate)
+                  )}
+                </Center>
               )}
 
               {/* Working Days Cell */}
               {!compactMobileSplit && (
-              <div
-                onClick={(e) => handleRowClick(e, task.id, 'duration')}
-                className="w-12 shrink-0 px-1.5 text-right font-mono text-[11px] text-slate-500 dark:text-slate-400 hidden lg:block"
-                title={`営業日: ${row.workingDays}日 / 暦日: ${row.durationDays}日`}
-              >
-                {isMilestone ? '0日' : `${row.workingDays}日`}
-              </div>
+                <Box
+                  w="12"
+                  flexShrink={0}
+                  px="1.5"
+                  textAlign="right"
+                  fontFamily="mono"
+                  fontSize="11px"
+                  color="fg.muted"
+                  display={{ base: 'none', lg: 'block' }}
+                  title={`営業日: ${row.workingDays}日 / 暦日: ${row.durationDays}日`}
+                  onClick={(e) => handleRowClick(e, task.id, 'duration')}
+                >
+                  {isMilestone ? '0日' : `${row.workingDays}日`}
+                </Box>
               )}
 
               {/* Progress Cell */}
               {!compactMobileSplit && (
-              <div
-                onClick={(e) => {
-                  handleRowClick(e, task.id, 'progress');
-                  if (!isSummary) setEditingCell({ taskId: task.id, column: 'progress' });
-                }}
-                className={`w-16 shrink-0 h-full px-2 flex flex-col justify-center ${
-                  isSummary ? 'opacity-80' : 'cursor-pointer'
-                } ${
-                  isCellFocused('progress')
-                    ? 'ring-2 ring-inset ring-indigo-500/80 rounded-sm'
-                    : ''
-                }`}
-                title={isSummary ? '子タスクの期間加重平均' : 'クリックして進捗率(%)を編集'}
-              >
-                {!isSummary && isCellEditing('progress') ? (
-                  <InlineNumberInput
-                    initialValue={row.progress}
-                    onCommit={(val) => {
-                      updateTask(task.id, { progress: val });
-                      setEditingCell(null);
-                    }}
-                    onCancel={() => setEditingCell(null)}
-                  />
-                ) : (
-                  <>
-                    <div className="text-[11px] font-mono text-right text-slate-600 dark:text-slate-300 leading-none mb-1">
-                      {row.progress}%
-                    </div>
-                    <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all"
-                        style={{
-                          width: `${row.progress}%`,
-                          backgroundColor:
-                            row.progress >= 100
-                              ? '#10b981'
-                              : task.color || currentProject?.settings.defaultTaskColor || '#4f46e5',
-                        }}
+                <Flex
+                  w="16"
+                  flexShrink={0}
+                  h="full"
+                  px="2"
+                  direction="column"
+                  justify="center"
+                  opacity={isSummary ? 0.85 : 1}
+                  cursor={isSummary ? 'default' : 'pointer'}
+                  boxShadow={isCellFocused('progress') ? 'inset 0 0 0 2px #6366f1' : undefined}
+                  rounded="sm"
+                  title={isSummary ? '子タスクの期間加重平均' : 'クリックして進捗率(%)を編集'}
+                  onClick={(e) => {
+                    handleRowClick(e, task.id, 'progress');
+                    if (!isSummary) setEditingCell({ taskId: task.id, column: 'progress' });
+                  }}
+                >
+                  {!isSummary && isCellEditing('progress') ? (
+                    <InlineNumberInput
+                      initialValue={row.progress}
+                      onCommit={(val) => {
+                        updateTask(task.id, { progress: val });
+                        setEditingCell(null);
+                      }}
+                      onCancel={() => setEditingCell(null)}
+                    />
+                  ) : (
+                    <>
+                      <Text
+                        fontSize="11px"
+                        fontFamily="mono"
+                        textAlign="right"
+                        color="fg.emphasized"
+                        lineHeight="1"
+                        mb="1"
+                      >
+                        {row.progress}%
+                      </Text>
+                      <Progress
+                        size="xs"
+                        shape="circle"
+                        value={row.progress}
+                        rangeColor={
+                          row.progress >= 100
+                            ? '#10b981'
+                            : task.color || currentProject?.settings.defaultTaskColor || '#4f46e5'
+                        }
                       />
-                    </div>
-                  </>
-                )}
-              </div>
+                    </>
+                  )}
+                </Flex>
               )}
-            </div>
+            </Flex>
           );
         })}
 
-        <div style={{ height: bottomSpacer }} />
+        <Box h={`${bottomSpacer}px`} />
 
         {/* Spreadsheet-like Quick Add Row */}
-        <form
+        <Flex
+          as="form"
           onSubmit={handleQuickCreate}
-          style={{ height: rowHeight }}
-          className="flex items-center px-2 sm:px-3 gap-1.5 sm:gap-2 border-b border-slate-100 dark:border-slate-800/70 bg-slate-50/40 dark:bg-slate-900/30"
+          h={`${rowHeight}px`}
+          align="center"
+          px={{ base: '2', sm: '3' }}
+          gap={{ base: '1.5', sm: '2' }}
+          borderBottomWidth="1px"
+          borderColor="border.subtle"
+          bg="bg.subtle"
         >
-          <Plus className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-          <input
-            type="text"
+          <Box color="fg.subtle" flexShrink={0}>
+            <Plus size={14} />
+          </Box>
+          <Input
+            variant="plain"
+            size="xs"
+            flex="1"
+            minW="0"
+            px="0"
             enterKeyHint="done"
+            fontSize={{ base: 'md', sm: 'xs' }}
             value={quickTitle}
             onChange={(e) => setQuickTitle(e.target.value)}
-            placeholder={compactMobileSplit ? 'タスクを追加...' : '新しいタスク名を入力して Enter...'}
-            className="flex-1 min-w-0 bg-transparent text-base sm:text-xs text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none"
+            placeholder={
+              compactMobileSplit ? 'タスクを追加...' : '新しいタスク名を入力して Enter...'
+            }
           />
           {quickTitle.trim() && (
-            <button
+            <Button
               type="submit"
-              className="shrink-0 text-[11px] font-medium px-2 py-0.5 rounded bg-indigo-600 text-white active:bg-indigo-700"
+              size="xs"
+              colorScheme="indigo"
+              variant="solid"
+              flexShrink={0}
+              h="6"
+              px="2"
             >
               追加
-            </button>
+            </Button>
           )}
-        </form>
+        </Flex>
+
         {/* Bottom padding matching timeline */}
-        <div className="h-24" />
-      </div>
-    </div>
+        <Box h="24" />
+      </Box>
+    </Flex>
   );
 };
 
@@ -609,10 +832,17 @@ const InlineTextInput: React.FC<{
   }, []);
 
   return (
-    <input
+    <Input
       ref={inputRef}
-      type="text"
+      size="xs"
+      h="6"
+      px="1.5"
+      w="full"
+      minW="0"
       enterKeyHint="done"
+      fontSize={{ base: 'md', sm: 'xs' }}
+      bg="bg"
+      borderColor="indigo.500"
       value={val}
       onChange={(e) => setVal(e.target.value)}
       onBlur={() => onCommit(val)}
@@ -628,7 +858,6 @@ const InlineTextInput: React.FC<{
           onCancel();
         }
       }}
-      className="w-full min-w-0 px-1 py-0.5 text-base sm:text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-indigo-500 rounded focus:outline-none"
     />
   );
 };
@@ -646,13 +875,18 @@ const InlineDateInput: React.FC<{
   }, []);
 
   return (
-    <input
+    <Input
       ref={inputRef}
       type="date"
+      size="xs"
+      h="6"
+      px="0.5"
+      w="full"
+      fontSize="10px"
+      bg="bg"
+      borderColor="indigo.500"
       value={val}
-      onChange={(e) => {
-        setVal(e.target.value);
-      }}
+      onChange={(e) => setVal(e.target.value)}
       onBlur={() => onCommit(val)}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
@@ -666,7 +900,6 @@ const InlineDateInput: React.FC<{
           onCancel();
         }
       }}
-      className="w-full text-[10px] bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-indigo-500 rounded px-0.5 py-0.5 focus:outline-none"
     />
   );
 };
@@ -690,11 +923,20 @@ const InlineNumberInput: React.FC<{
   };
 
   return (
-    <input
+    <Input
       ref={inputRef}
       type="number"
       inputMode="numeric"
       enterKeyHint="done"
+      size="xs"
+      h="6"
+      px="1"
+      w="full"
+      textAlign="right"
+      fontFamily="mono"
+      fontSize={{ base: 'md', sm: 'xs' }}
+      bg="bg"
+      borderColor="indigo.500"
       min={0}
       max={100}
       value={val}
@@ -713,96 +955,6 @@ const InlineNumberInput: React.FC<{
           onCancel();
         }
       }}
-      className="w-full text-right text-base sm:text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-indigo-500 rounded px-1 py-0.5 focus:outline-none"
     />
-  );
-};
-
-const AssigneePopover: React.FC<{
-  members: Member[];
-  selectedIds: string[];
-  newMemberName: string;
-  setNewMemberName: (v: string) => void;
-  onToggle: (memberId: string) => void;
-  onCreateMember: () => void;
-  onClose: () => void;
-}> = ({
-  members,
-  selectedIds,
-  newMemberName,
-  setNewMemberName,
-  onToggle,
-  onCreateMember,
-  onClose,
-}) => {
-  const popRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const onDown = (e: PointerEvent) => {
-      if (popRef.current && !popRef.current.contains(e.target as Node)) {
-        onClose();
-      }
-    };
-    window.addEventListener('pointerdown', onDown);
-    return () => window.removeEventListener('pointerdown', onDown);
-  }, [onClose]);
-
-  return (
-    <div
-      ref={popRef}
-      onClick={(e) => e.stopPropagation()}
-      className="absolute right-0 top-full mt-1 w-52 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-2 z-50"
-    >
-      <div className="text-[11px] font-semibold text-slate-400 px-1.5 mb-1">担当者を選択</div>
-      <div className="max-h-40 overflow-y-auto space-y-0.5">
-        {members.map((m) => {
-          const checked = selectedIds.includes(m.id);
-          return (
-            <label
-              key={m.id}
-              className="flex items-center gap-2 px-1.5 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-xs"
-            >
-              <input
-                type="checkbox"
-                checked={checked}
-                onChange={() => onToggle(m.id)}
-                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-              />
-              <span
-                className="w-2.5 h-2.5 rounded-full shrink-0"
-                style={{ backgroundColor: m.color }}
-              />
-              <span className="truncate text-slate-700 dark:text-slate-200">{m.name}</span>
-            </label>
-          );
-        })}
-      </div>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          onCreateMember();
-        }}
-        className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1"
-      >
-        <input
-          type="text"
-          enterKeyHint="done"
-          value={newMemberName}
-          onChange={(e) => setNewMemberName(e.target.value)}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-          }}
-          placeholder="新規メンバー..."
-          className="flex-1 min-w-0 text-base sm:text-xs px-1.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
-        />
-        <button
-          type="submit"
-          className="shrink-0 p-1.5 sm:p-1 rounded bg-indigo-600 text-white hover:bg-indigo-700"
-          title="メンバーを追加して割り当て"
-        >
-          <UserPlus className="w-3.5 h-3.5" />
-        </button>
-      </form>
-    </div>
   );
 };

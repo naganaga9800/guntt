@@ -1,4 +1,5 @@
 import React from 'react';
+import { Flex, HStack, Text } from '@yamada-ui/react';
 import { AlertTriangle, CheckCircle2, Flame, Layers, Link2 } from 'lucide-react';
 import type { ComputedTaskRow, CriticalPathResult } from '../../domain/types';
 import { todayISODate, toDayIndex } from '../../domain/dateUtils';
@@ -30,46 +31,67 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       : 0;
 
   return (
-    <footer className="h-7 shrink-0 flex items-center justify-between px-3 border-t border-slate-200/90 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-[11px] text-slate-500 dark:text-slate-400 select-none">
-      <div className="flex items-center gap-4">
-        <span className="inline-flex items-center gap-1">
-          <Layers className="w-3 h-3 text-slate-400" />
-          表示 {visibleRows.length} / 全 {allRows.length} タスク
-        </span>
+    <Flex
+      as="footer"
+      h="7"
+      flexShrink={0}
+      align="center"
+      justify="space-between"
+      px="3"
+      borderTopWidth="1px"
+      borderColor="border"
+      bg="bg.subtle"
+      fontSize="11px"
+      color="fg.muted"
+      userSelect="none"
+    >
+      <HStack gap="4">
+        <HStack gap="1">
+          <Layers size={12} />
+          <Text>
+            表示 {visibleRows.length} / 全 {allRows.length} タスク
+          </Text>
+        </HStack>
 
-        <span className="inline-flex items-center gap-1">
-          <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-          完了 {completedCount}/{leafRows.length} ({avgProgress}%)
-        </span>
+        <HStack gap="1">
+          <CheckCircle2 size={12} color="#10b981" />
+          <Text>
+            完了 {completedCount}/{leafRows.length} ({avgProgress}%)
+          </Text>
+        </HStack>
 
         {overdueCount > 0 && (
-          <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 font-medium">
-            <AlertTriangle className="w-3 h-3" />
-            期限超過 {overdueCount}件
-          </span>
+          <HStack gap="1" color="fg.error" fontWeight="medium">
+            <AlertTriangle size={12} />
+            <Text>期限超過 {overdueCount}件</Text>
+          </HStack>
         )}
 
-        <span className="hidden sm:inline-flex items-center gap-1">
-          <Link2 className="w-3 h-3 text-slate-400" />
-          依存関係 {dependencyCount}
-          {violatedCount > 0 && (
-            <span className="text-amber-600 dark:text-amber-400 font-medium">
-              (制約違反 {violatedCount})
-            </span>
-          )}
-        </span>
-      </div>
+        <HStack gap="1" display={{ base: 'none', sm: 'flex' }}>
+          <Link2 size={12} />
+          <Text>
+            依存関係 {dependencyCount}
+            {violatedCount > 0 && (
+              <Text as="span" color="fg.warning" fontWeight="medium" ml="1">
+                (制約違反 {violatedCount})
+              </Text>
+            )}
+          </Text>
+        </HStack>
+      </HStack>
 
-      <div className="flex items-center gap-4">
-        <span className="hidden md:inline-flex items-center gap-1">
-          <Flame className="w-3 h-3 text-rose-500" />
-          クリティカルパス: {criticalResult.criticalTaskIds.size}タスク・
-          {criticalResult.projectDurationDays}日
-        </span>
-        <span className="hidden lg:inline text-slate-400 dark:text-slate-500">
+      <HStack gap="4">
+        <HStack gap="1" display={{ base: 'none', md: 'flex' }}>
+          <Flame size={12} color="#f43f5e" />
+          <Text>
+            クリティカルパス: {criticalResult.criticalTaskIds.size}タスク・
+            {criticalResult.projectDurationDays}日
+          </Text>
+        </HStack>
+        <Text display={{ base: 'none', lg: 'inline' }} color="fg.subtle">
           Enter編集 / Ctrl+Enter追加 / Alt+←→階層 / Ctrl+ホイールズーム
-        </span>
-      </div>
-    </footer>
+        </Text>
+      </HStack>
+    </Flex>
   );
 };

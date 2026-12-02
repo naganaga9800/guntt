@@ -111,7 +111,7 @@ npm run preview
 
 ## 技術スタック
 
-- **UI**: React 19, TypeScript, Vite 6, Tailwind CSS v4, Lucide Icons
+- **UI**: React 19, TypeScript, Vite 6, [Yamada UI](https://github.com/yamada-ui/yamada-ui) (`@yamada-ui/react` v2), Lucide Icons
 - **状態管理**: Zustand + Immer
 - **ローカル永続化**: Dexie.js (IndexedDB)
 - **テスト**: Vitest

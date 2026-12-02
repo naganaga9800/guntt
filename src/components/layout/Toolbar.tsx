@@ -1,5 +1,21 @@
 import React, { useState } from 'react';
 import {
+  Badge,
+  Box,
+  Button,
+  Collapse,
+  Flex,
+  Grid,
+  HStack,
+  IconButton,
+  Input,
+  NativeSelect,
+  SegmentedControl,
+  Text,
+  Tooltip,
+  VStack,
+} from '@yamada-ui/react';
+import {
   ArrowLeft,
   ArrowRight,
   Copy,
@@ -79,387 +95,441 @@ export const Toolbar: React.FC = () => {
   };
 
   return (
-    <div className="shrink-0 flex flex-col border-b border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 select-none z-20">
+    <Box
+      flexShrink={0}
+      borderBottomWidth="1px"
+      borderColor="border"
+      bg="bg.subtle"
+      userSelect="none"
+      zIndex={20}
+    >
       {/* Main Row */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2">
-        {/* Left: Create & Bulk Selection Bar */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <button
-            type="button"
-            onClick={() => handleQuickAdd('task', true)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition cursor-pointer"
-            title="タスクを追加 (Ctrl+Enter)"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>追加</span>
-          </button>
+      <Flex
+        wrap="wrap"
+        align="center"
+        justify="space-between"
+        gap={{ base: '1.5', sm: '2' }}
+        px={{ base: '2.5', sm: '3' }}
+        py={{ base: '1.5', sm: '2' }}
+      >
+        {/* Left: Create & Bulk Selection */}
+        <HStack gap="1.5" flexWrap="wrap">
+          <Tooltip content="タスクを追加 (Ctrl+Enter)">
+            <Button
+              size="xs"
+              colorScheme="indigo"
+              variant="solid"
+              startIcon={<Plus size={14} />}
+              onClick={() => handleQuickAdd('task', true)}
+            >
+              追加
+            </Button>
+          </Tooltip>
 
-          <button
-            type="button"
-            onClick={() => handleQuickAdd('milestone', true)}
-            className="hidden sm:inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition cursor-pointer"
-            title="マイルストーンを追加"
-          >
-            <Diamond className="w-3.5 h-3.5 text-amber-500" />
-            <span className="hidden xl:inline">マイルストーン</span>
-          </button>
+          <Tooltip content="マイルストーンを追加">
+            <Button
+              display={{ base: 'none', sm: 'inline-flex' }}
+              size="xs"
+              variant="outline"
+              bg="bg"
+              startIcon={<Diamond size={13} color="#f59e0b" />}
+              onClick={() => handleQuickAdd('milestone', true)}
+            >
+              <Text display={{ base: 'none', xl: 'inline' }}>マイルストーン</Text>
+            </Button>
+          </Tooltip>
 
-          {/* Mobile Filter & Options Expand Toggle */}
-          <button
-            type="button"
+          {/* Mobile Filter Toggle */}
+          <IconButton
+            display={{ base: 'inline-flex', md: 'none' }}
+            size="xs"
+            variant={mobileToolsOpen || filtering ? 'subtle' : 'outline'}
+            colorScheme={mobileToolsOpen || filtering ? 'indigo' : undefined}
+            bg={mobileToolsOpen || filtering ? undefined : 'bg'}
+            aria-label="検索・フィルタ・表示オプション"
             onClick={() => setMobileToolsOpen((o) => !o)}
-            className={`md:hidden relative inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium border transition ${
-              mobileToolsOpen || filtering
-                ? 'bg-indigo-50 dark:bg-indigo-500/15 border-indigo-300 dark:border-indigo-500/40 text-indigo-700 dark:text-indigo-300'
-                : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-            }`}
-            title="検索・フィルタ・表示オプション"
-          >
-            <Filter className="w-3.5 h-3.5" />
-            {filtering && (
-              <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 dark:bg-indigo-400" />
-            )}
-          </button>
+            icon={<Filter size={14} />}
+          />
 
-          {/* Bulk action bar when >=2 tasks selected */}
+          {/* Bulk Action Bar */}
           {selectedTaskIds.length >= 2 && (
-            <div className="flex items-center gap-1 ml-1 px-2 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-500/30 text-xs">
-              <span className="font-semibold text-indigo-700 dark:text-indigo-300 px-1">
+            <HStack
+              gap="1"
+              px="2"
+              py="0.5"
+              rounded="md"
+              bg="indigo.subtle"
+              borderWidth="1px"
+              borderColor="indigo.muted"
+            >
+              <Badge size="sm" colorScheme="indigo" variant="solid">
                 {selectedTaskIds.length}件選択
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  shiftTasksBulk(selectedTaskIds, -1);
-                  pushToast(`${selectedTaskIds.length}件を1日前へシフトしました`, 'info', true);
-                }}
-                className="p-1 rounded hover:bg-indigo-100 dark:hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300"
-                title="選択タスクを1日前へ"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  shiftTasksBulk(selectedTaskIds, 1);
-                  pushToast(`${selectedTaskIds.length}件を1日後へシフトしました`, 'info', true);
-                }}
-                className="p-1 rounded hover:bg-indigo-100 dark:hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300"
-                title="選択タスクを1日後へ"
-              >
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const ids = duplicateTasks(selectedTaskIds);
-                  setSelectedTaskIds(ids);
-                  pushToast(`${ids.length}件を複製しました`, 'success', true);
-                }}
-                className="p-1 rounded hover:bg-indigo-100 dark:hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300"
-                title="選択タスクを複製 (Ctrl+D)"
-              >
-                <Copy className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const count = deleteTasks(selectedTaskIds);
-                  clearSelection();
-                  pushToast(`${count}件のタスクを削除しました`, 'info', true);
-                }}
-                className="p-1 rounded hover:bg-red-100 dark:hover:bg-red-500/20 text-red-600 dark:text-red-400"
-                title="選択タスクを削除 (Delete)"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
+              </Badge>
+              <Tooltip content="1日前へシフト">
+                <IconButton
+                  size="xs"
+                  variant="ghost"
+                  colorScheme="indigo"
+                  aria-label="1日前へ"
+                  icon={<ArrowLeft size={13} />}
+                  onClick={() => {
+                    shiftTasksBulk(selectedTaskIds, -1);
+                    pushToast(`${selectedTaskIds.length}件を1日前へシフトしました`, 'info', true);
+                  }}
+                />
+              </Tooltip>
+              <Tooltip content="1日後へシフト">
+                <IconButton
+                  size="xs"
+                  variant="ghost"
+                  colorScheme="indigo"
+                  aria-label="1日後へ"
+                  icon={<ArrowRight size={13} />}
+                  onClick={() => {
+                    shiftTasksBulk(selectedTaskIds, 1);
+                    pushToast(`${selectedTaskIds.length}件を1日後へシフトしました`, 'info', true);
+                  }}
+                />
+              </Tooltip>
+              <Tooltip content="複製 (Ctrl+D)">
+                <IconButton
+                  size="xs"
+                  variant="ghost"
+                  colorScheme="indigo"
+                  aria-label="複製"
+                  icon={<Copy size={13} />}
+                  onClick={() => {
+                    const ids = duplicateTasks(selectedTaskIds);
+                    setSelectedTaskIds(ids);
+                    pushToast(`${ids.length}件を複製しました`, 'success', true);
+                  }}
+                />
+              </Tooltip>
+              <Tooltip content="削除 (Delete)">
+                <IconButton
+                  size="xs"
+                  variant="ghost"
+                  colorScheme="red"
+                  aria-label="削除"
+                  icon={<Trash2 size={13} />}
+                  onClick={() => {
+                    const count = deleteTasks(selectedTaskIds);
+                    clearSelection();
+                    pushToast(`${count}件のタスクを削除しました`, 'info', true);
+                  }}
+                />
+              </Tooltip>
+              <IconButton
+                size="xs"
+                variant="ghost"
+                aria-label="選択解除"
+                icon={<X size={13} />}
                 onClick={clearSelection}
-                className="p-1 rounded hover:bg-indigo-100 dark:hover:bg-indigo-500/20 text-slate-500"
-                title="選択解除"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
+              />
+            </HStack>
           )}
-        </div>
+        </HStack>
 
-        {/* Center: Search & Filters (Desktop inline) */}
-        <div className="hidden md:flex items-center gap-1.5 flex-wrap">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
+        {/* Center: Search & Filters (Desktop) */}
+        <HStack display={{ base: 'none', md: 'flex' }} gap="1.5" flexWrap="wrap">
+          <Box position="relative" w="170px">
+            <Box
+              position="absolute"
+              left="2.5"
+              top="50%"
+              transform="translateY(-50%)"
+              color="fg.subtle"
+              pointerEvents="none"
+              zIndex={1}
+            >
+              <Search size={13} />
+            </Box>
+            <Input
+              size="xs"
+              bg="bg"
+              pl="7"
+              pr={filter.search ? '6' : '2'}
               value={filter.search}
               onChange={(e) => setFilter({ search: e.target.value })}
               placeholder="タスクを検索..."
-              className="w-36 sm:w-44 pl-8 pr-6 py-1 text-xs rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 transition"
             />
             {filter.search && (
-              <button
-                type="button"
+              <IconButton
+                position="absolute"
+                right="0.5"
+                top="50%"
+                transform="translateY(-50%)"
+                size="xs"
+                variant="ghost"
+                aria-label="検索クリア"
+                minW="5"
+                h="5"
+                icon={<X size={11} />}
                 onClick={() => setFilter({ search: '' })}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-3 h-3" />
-              </button>
+              />
             )}
-          </div>
+          </Box>
 
-          <select
+          <NativeSelect.Root
+            size="xs"
+            bg="bg"
+            w="130px"
             value={filter.assigneeId}
             onChange={(e) => setFilter({ assigneeId: e.target.value })}
-            className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-            title="担当者で絞り込み"
           >
-            <option value="all">担当者: すべて</option>
-            <option value="unassigned">未割り当て</option>
+            <NativeSelect.Option value="all">担当者: すべて</NativeSelect.Option>
+            <NativeSelect.Option value="unassigned">未割り当て</NativeSelect.Option>
             {members.map((m) => (
-              <option key={m.id} value={m.id}>
+              <NativeSelect.Option key={m.id} value={m.id}>
                 {m.name}
-              </option>
+              </NativeSelect.Option>
             ))}
-          </select>
+          </NativeSelect.Root>
 
-          <select
+          <NativeSelect.Root
+            size="xs"
+            bg="bg"
+            w="120px"
             value={filter.status}
             onChange={(e) => setFilter({ status: e.target.value as StatusFilter })}
-            className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-            title="ステータスで絞り込み"
           >
-            <option value="all">状態: すべて</option>
-            <option value="not_started">未着手 (0%)</option>
-            <option value="in_progress">進行中</option>
-            <option value="completed">完了 (100%)</option>
-            <option value="overdue">期限超過</option>
-          </select>
+            <NativeSelect.Option value="all">状態: すべて</NativeSelect.Option>
+            <NativeSelect.Option value="not_started">未着手 (0%)</NativeSelect.Option>
+            <NativeSelect.Option value="in_progress">進行中</NativeSelect.Option>
+            <NativeSelect.Option value="completed">完了 (100%)</NativeSelect.Option>
+            <NativeSelect.Option value="overdue">期限超過</NativeSelect.Option>
+          </NativeSelect.Root>
 
           {filtering && (
-            <button
-              type="button"
+            <Button
+              size="xs"
+              variant="ghost"
+              colorScheme="indigo"
+              startIcon={<RotateCcw size={12} />}
               onClick={resetFilter}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition"
-              title="フィルタを解除"
             >
-              <RotateCcw className="w-3 h-3" />
               解除
-            </button>
+            </Button>
           )}
-        </div>
+        </HStack>
 
         {/* Right: Zoom & View Controls */}
-        <div className="flex items-center gap-1 sm:gap-1.5">
-          {/* Zoom Segmented Control */}
-          <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
-            {ZOOM_OPTIONS.map((z) => (
-              <button
-                key={z.value}
-                type="button"
-                onClick={() => setZoomLevel(z.value)}
-                className={`px-1.5 sm:px-2 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
-                  zoomLevel === z.value
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                <span className="sm:hidden">{z.shortLabel}</span>
-                <span className="hidden sm:inline">{z.label}</span>
-              </button>
-            ))}
-          </div>
-
-          {/* Today jump */}
-          <button
-            type="button"
-            onClick={requestScrollToToday}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition cursor-pointer"
-            title="今日へジャンプ (T)"
+        <HStack gap="1.5">
+          <SegmentedControl.Root
+            size="sm"
+            value={zoomLevel}
+            onChange={(v) => setZoomLevel(v as ZoomLevel)}
           >
-            <Crosshair className="w-3.5 h-3.5 text-rose-500" />
-            <span className="hidden xs:inline sm:inline">今日</span>
-          </button>
+            {ZOOM_OPTIONS.map((z) => (
+              <SegmentedControl.Item key={z.value} value={z.value} px={{ base: '2', sm: '2.5' }}>
+                <Text as="span" display={{ base: 'inline', sm: 'none' }} fontSize="xs">
+                  {z.shortLabel}
+                </Text>
+                <Text as="span" display={{ base: 'none', sm: 'inline' }} fontSize="xs">
+                  {z.label}
+                </Text>
+              </SegmentedControl.Item>
+            ))}
+          </SegmentedControl.Root>
+
+          <Tooltip content="今日へジャンプ (T)">
+            <Button
+              size="xs"
+              variant="outline"
+              bg="bg"
+              startIcon={<Crosshair size={13} color="#f43f5e" />}
+              onClick={requestScrollToToday}
+            >
+              <Text display={{ base: 'none', sm: 'inline' }}>今日</Text>
+            </Button>
+          </Tooltip>
 
           {/* Desktop Toggles */}
-          <div className="hidden md:flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={toggleCriticalPath}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition cursor-pointer ${
-                showCriticalPath
-                  ? 'bg-rose-50 dark:bg-rose-500/15 border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-300'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
-              }`}
-              title="クリティカルパス（遅延許容ゼロの重要経路）を強調表示"
-            >
-              <Flame className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline">CP</span>
-            </button>
+          <HStack display={{ base: 'none', md: 'flex' }} gap="1">
+            <Tooltip content="クリティカルパス強調表示">
+              <Button
+                size="xs"
+                variant={showCriticalPath ? 'subtle' : 'outline'}
+                colorScheme={showCriticalPath ? 'rose' : undefined}
+                bg={showCriticalPath ? undefined : 'bg'}
+                startIcon={<Flame size={13} />}
+                onClick={toggleCriticalPath}
+              >
+                <Text display={{ base: 'none', xl: 'inline' }}>CP</Text>
+              </Button>
+            </Tooltip>
 
-            <button
-              type="button"
-              onClick={toggleDependencies}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition cursor-pointer ${
-                showDependencies
-                  ? 'bg-indigo-50 dark:bg-indigo-500/15 border-indigo-300 dark:border-indigo-500/40 text-indigo-700 dark:text-indigo-300'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
-              }`}
-              title="依存関係矢印の表示切替"
-            >
-              <Link2 className="w-3.5 h-3.5" />
-            </button>
+            <Tooltip content="依存関係矢印の表示切替">
+              <IconButton
+                size="xs"
+                variant={showDependencies ? 'subtle' : 'outline'}
+                colorScheme={showDependencies ? 'indigo' : undefined}
+                bg={showDependencies ? undefined : 'bg'}
+                aria-label="依存関係矢印切替"
+                icon={<Link2 size={13} />}
+                onClick={toggleDependencies}
+              />
+            </Tooltip>
 
-            <button
-              type="button"
-              onClick={() => {
-                updateProjectSettings({ autoSchedule: !autoSchedule });
-                pushToast(
-                  !autoSchedule
-                    ? '自動スケジュール連動を ON にしました'
-                    : '自動スケジュール連動を OFF にしました（違反矢印を警告表示）',
-                  'info'
-                );
-              }}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition cursor-pointer ${
+            <Tooltip
+              content={
                 autoSchedule
-                  ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700'
-              }`}
-              title={
-                autoSchedule
-                  ? '自動スケジュール連動 ON（先行タスク変更時に後続を自動調整）'
+                  ? '自動スケジュール連動 ON'
                   : '自動スケジュール連動 OFF（手動調整モード）'
               }
             >
-              <Zap className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline">連動</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setDensity(density === 'comfortable' ? 'compact' : 'comfortable')}
-              className="p-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition cursor-pointer"
-              title={density === 'comfortable' ? 'コンパクト表示へ切替' : '標準行高へ切替'}
-            >
-              {density === 'comfortable' ? (
-                <ListCollapse className="w-3.5 h-3.5" />
-              ) : (
-                <Rows3 className="w-3.5 h-3.5" />
-              )}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Collapsible Mobile Filter & Options Drawer */}
-      {mobileToolsOpen && (
-        <div className="md:hidden px-2.5 pb-2.5 pt-1 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
-          <div className="flex items-center gap-1.5">
-            <div className="relative flex-1">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={filter.search}
-                onChange={(e) => setFilter({ search: e.target.value })}
-                placeholder="タスクを検索..."
-                className="w-full pl-8 pr-6 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-              />
-              {filter.search && (
-                <button
-                  type="button"
-                  onClick={() => setFilter({ search: '' })}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-            {filtering && (
-              <button
-                type="button"
-                onClick={resetFilter}
-                className="px-2 py-1.5 rounded-lg text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-500/15"
+              <Button
+                size="xs"
+                variant={autoSchedule ? 'subtle' : 'outline'}
+                colorScheme={autoSchedule ? 'emerald' : undefined}
+                bg={autoSchedule ? undefined : 'bg'}
+                startIcon={<Zap size={13} />}
+                onClick={() => {
+                  updateProjectSettings({ autoSchedule: !autoSchedule });
+                  pushToast(
+                    !autoSchedule
+                      ? '自動スケジュール連動を ON にしました'
+                      : '自動スケジュール連動を OFF にしました（違反矢印を警告表示）',
+                    'info'
+                  );
+                }}
               >
-                解除
-              </button>
-            )}
-          </div>
+                <Text display={{ base: 'none', xl: 'inline' }}>連動</Text>
+              </Button>
+            </Tooltip>
 
-          <div className="grid grid-cols-2 gap-1.5">
-            <select
-              value={filter.assigneeId}
-              onChange={(e) => setFilter({ assigneeId: e.target.value })}
-              className="px-2 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+            <Tooltip
+              content={density === 'comfortable' ? 'コンパクト表示へ切替' : '標準行高へ切替'}
             >
-              <option value="all">担当者: すべて</option>
-              <option value="unassigned">未割り当て</option>
-              {members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-            <select
-              value={filter.status}
-              onChange={(e) => setFilter({ status: e.target.value as StatusFilter })}
-              className="px-2 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
-            >
-              <option value="all">状態: すべて</option>
-              <option value="not_started">未着手 (0%)</option>
-              <option value="in_progress">進行中</option>
-              <option value="completed">完了 (100%)</option>
-              <option value="overdue">期限超過</option>
-            </select>
-          </div>
+              <IconButton
+                size="xs"
+                variant="outline"
+                bg="bg"
+                aria-label="行密度切替"
+                icon={density === 'comfortable' ? <ListCollapse size={13} /> : <Rows3 size={13} />}
+                onClick={() => setDensity(density === 'comfortable' ? 'compact' : 'comfortable')}
+              />
+            </Tooltip>
+          </HStack>
+        </HStack>
+      </Flex>
 
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              onClick={toggleCriticalPath}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border ${
-                showCriticalPath
-                  ? 'bg-rose-50 dark:bg-rose-500/15 border-rose-300 text-rose-700 dark:text-rose-300'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              <Flame className="w-3.5 h-3.5" />
-              クリティカルパス
-            </button>
-            <button
-              type="button"
-              onClick={toggleDependencies}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border ${
-                showDependencies
-                  ? 'bg-indigo-50 dark:bg-indigo-500/15 border-indigo-300 text-indigo-700 dark:text-indigo-300'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              <Link2 className="w-3.5 h-3.5" />
-              依存線
-            </button>
-            <button
-              type="button"
-              onClick={() => updateProjectSettings({ autoSchedule: !autoSchedule })}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border ${
-                autoSchedule
-                  ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-300 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500'
-              }`}
-            >
-              <Zap className="w-3.5 h-3.5" />
-              自動連動
-            </button>
-            <button
-              type="button"
-              onClick={() => handleQuickAdd('milestone', true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
-            >
-              <Diamond className="w-3.5 h-3.5 text-amber-500" />
-              + マイルストーン
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
+      {/* Collapsible Mobile Filter & Options */}
+      <Box display={{ base: 'block', md: 'none' }}>
+        <Collapse open={mobileToolsOpen}>
+          <VStack
+            gap="2"
+            px="2.5"
+            pb="2.5"
+            pt="1.5"
+            borderTopWidth="1px"
+            borderColor="border.subtle"
+            align="stretch"
+          >
+            <HStack gap="1.5">
+              <Box position="relative" flex="1">
+                <Box
+                  position="absolute"
+                  left="2.5"
+                  top="50%"
+                  transform="translateY(-50%)"
+                  color="fg.subtle"
+                  pointerEvents="none"
+                  zIndex={1}
+                >
+                  <Search size={13} />
+                </Box>
+                <Input
+                  size="sm"
+                  bg="bg"
+                  pl="8"
+                  fontSize="md"
+                  value={filter.search}
+                  onChange={(e) => setFilter({ search: e.target.value })}
+                  placeholder="タスクを検索..."
+                />
+              </Box>
+              {filtering && (
+                <Button size="sm" variant="subtle" colorScheme="indigo" onClick={resetFilter}>
+                  解除
+                </Button>
+              )}
+            </HStack>
+
+            <Grid templateColumns="repeat(2, 1fr)" gap="1.5">
+              <NativeSelect.Root
+                size="sm"
+                bg="bg"
+                value={filter.assigneeId}
+                onChange={(e) => setFilter({ assigneeId: e.target.value })}
+              >
+                <NativeSelect.Option value="all">担当者: すべて</NativeSelect.Option>
+                <NativeSelect.Option value="unassigned">未割り当て</NativeSelect.Option>
+                {members.map((m) => (
+                  <NativeSelect.Option key={m.id} value={m.id}>
+                    {m.name}
+                  </NativeSelect.Option>
+                ))}
+              </NativeSelect.Root>
+
+              <NativeSelect.Root
+                size="sm"
+                bg="bg"
+                value={filter.status}
+                onChange={(e) => setFilter({ status: e.target.value as StatusFilter })}
+              >
+                <NativeSelect.Option value="all">状態: すべて</NativeSelect.Option>
+                <NativeSelect.Option value="not_started">未着手 (0%)</NativeSelect.Option>
+                <NativeSelect.Option value="in_progress">進行中</NativeSelect.Option>
+                <NativeSelect.Option value="completed">完了 (100%)</NativeSelect.Option>
+                <NativeSelect.Option value="overdue">期限超過</NativeSelect.Option>
+              </NativeSelect.Root>
+            </Grid>
+
+            <HStack gap="1.5" flexWrap="wrap">
+              <Button
+                size="xs"
+                variant={showCriticalPath ? 'subtle' : 'outline'}
+                colorScheme={showCriticalPath ? 'rose' : undefined}
+                bg={showCriticalPath ? undefined : 'bg'}
+                startIcon={<Flame size={13} />}
+                onClick={toggleCriticalPath}
+              >
+                クリティカルパス
+              </Button>
+              <Button
+                size="xs"
+                variant={showDependencies ? 'subtle' : 'outline'}
+                colorScheme={showDependencies ? 'indigo' : undefined}
+                bg={showDependencies ? undefined : 'bg'}
+                startIcon={<Link2 size={13} />}
+                onClick={toggleDependencies}
+              >
+                依存線
+              </Button>
+              <Button
+                size="xs"
+                variant={autoSchedule ? 'subtle' : 'outline'}
+                colorScheme={autoSchedule ? 'emerald' : undefined}
+                bg={autoSchedule ? undefined : 'bg'}
+                startIcon={<Zap size={13} />}
+                onClick={() => updateProjectSettings({ autoSchedule: !autoSchedule })}
+              >
+                自動連動
+              </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                bg="bg"
+                startIcon={<Diamond size={13} color="#f59e0b" />}
+                onClick={() => handleQuickAdd('milestone', true)}
+              >
+                + マイルストーン
+              </Button>
+            </HStack>
+          </VStack>
+        </Collapse>
+      </Box>
+    </Box>
   );
 };
