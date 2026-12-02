@@ -27,6 +27,7 @@ import {
 } from '../domain/wbs';
 import { cascadeSchedule, wouldCreateCycle } from '../domain/scheduler';
 import { createSampleProject } from '../domain/sampleData';
+import { generateId, safeDeepClone } from '../domain/id';
 import {
   deleteProjectSnapshot,
   listProjects,
@@ -69,9 +70,9 @@ function schedulePersist(get: () => ProjectStoreState, set: (partial: Partial<Pr
 
 function cloneEntry(project: Project, tasks: Task[], dependencies: Dependency[]): HistoryEntry {
   return {
-    project: structuredClone(project),
-    tasks: structuredClone(tasks),
-    dependencies: structuredClone(dependencies),
+    project: safeDeepClone(project),
+    tasks: safeDeepClone(tasks),
+    dependencies: safeDeepClone(dependencies),
   };
 }
 
@@ -219,7 +220,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
     createProject: async (name, description, withStarterTasks = true) => {
       const now = Date.now();
-      const projectId = `proj-${crypto.randomUUID().slice(0, 8)}`;
+      const projectId = generateId('proj');
       const settings = { ...DEFAULT_PROJECT_SETTINGS };
       const start = snapForwardToWorkday(todayISODate(), settings);
       const project: Project = {
@@ -228,7 +229,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         description: description.trim(),
         settings,
         members: [
-          { id: `mem-${crypto.randomUUID().slice(0, 6)}`, name: '担当者 A', color: '#4f46e5' },
+          { id: generateId('mem', 6), name: '担当者 A', color: '#4f46e5' },
         ],
         createdAt: now,
         updatedAt: now,
@@ -237,7 +238,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       const tasks: Task[] = withStarterTasks
         ? [
             {
-              id: `t-${crypto.randomUUID().slice(0, 8)}`,
+              id: generateId('t'),
               projectId,
               parentId: null,
               order: 0,
@@ -252,7 +253,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
               collapsed: false,
             },
             {
-              id: `t-${crypto.randomUUID().slice(0, 8)}`,
+              id: generateId('t'),
               projectId,
               parentId: null,
               order: 1,
@@ -350,7 +351,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       if (!currentProject || !trimmed) return null;
       pushHistory();
       const member: Member = {
-        id: `mem-${crypto.randomUUID().slice(0, 8)}`,
+        id: generateId('mem'),
         name: trimmed,
         color: color || TASK_COLORS[currentProject.members.length % TASK_COLORS.length],
       };
@@ -434,7 +435,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           : options.endDate ?? addDaysISO(baseStart, 2);
 
       const newTask: Task = {
-        id: `t-${crypto.randomUUID().slice(0, 8)}`,
+        id: generateId('t'),
         projectId: currentProject.id,
         parentId,
         order: insertOrder,
@@ -597,7 +598,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       for (const id of taskIds) {
         const orig = tasks.find((t) => t.id === id);
         if (!orig) continue;
-        const newId = `t-${crypto.randomUUID().slice(0, 8)}`;
+        const newId = generateId('t');
         createdIds.push(newId);
         extra.push({
           ...orig,
@@ -744,7 +745,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
       pushHistory();
       const dep: Dependency = {
-        id: `dep-${crypto.randomUUID().slice(0, 8)}`,
+        id: generateId('dep'),
         projectId: currentProject.id,
         fromTaskId,
         toTaskId,

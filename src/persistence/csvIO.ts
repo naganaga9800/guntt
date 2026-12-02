@@ -12,6 +12,7 @@ import {
 import { isValidISODate, todayISODate } from '../domain/dateUtils';
 import { buildComputedRows, buildWbsNumberMap } from '../domain/wbs';
 import { calculateCriticalPath } from '../domain/criticalPath';
+import { generateId } from '../domain/id';
 
 function escapeCsvCell(val: string | number): string {
   const str = String(val);
@@ -172,7 +173,7 @@ export function parseProjectFromCsv(csvText: string, projectName: string): Proje
   const colNotes = findCol(['メモ', 'note', '備考'], 8);
 
   const now = Date.now();
-  const projectId = `proj-${crypto.randomUUID().slice(0, 8)}`;
+  const projectId = generateId('proj');
   const today = todayISODate();
 
   const membersByName = new Map<string, Member>();
@@ -180,7 +181,7 @@ export function parseProjectFromCsv(csvText: string, projectName: string): Proje
     const existing = membersByName.get(name);
     if (existing) return existing.id;
     const member: Member = {
-      id: `mem-${crypto.randomUUID().slice(0, 8)}`,
+      id: generateId('mem'),
       name,
       color: TASK_COLORS[membersByName.size % TASK_COLORS.length],
     };
@@ -224,7 +225,7 @@ export function parseProjectFromCsv(csvText: string, projectName: string): Proje
       : [];
 
     const notes = (cols[colNotes] ?? '').trim();
-    const taskId = `t-${crypto.randomUUID().slice(0, 8)}`;
+    const taskId = generateId('t');
     wbsToTaskId.set(wbsStr, taskId);
 
     // WBS番号のドット階層 (例: 1.2.1 -> 親は 1.2) から parentId を復元
@@ -271,7 +272,7 @@ export function parseProjectFromCsv(csvText: string, projectName: string): Proje
       const depType = ((m[2]?.toUpperCase() as DependencyType) ?? 'FS');
       const lagDays = m[3] ? Number(m[3]) : 0;
       dependencies.push({
-        id: `dep-${crypto.randomUUID().slice(0, 8)}`,
+        id: generateId('dep'),
         projectId,
         fromTaskId,
         toTaskId: item.toTaskId,

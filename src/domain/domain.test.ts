@@ -13,6 +13,7 @@ import { getJapaneseHolidayName, isJapaneseHoliday } from './calendar';
 import { buildComputedRows, computeRollups, getDescendantIds } from './wbs';
 import { cascadeSchedule, findViolatedDependencyIds, wouldCreateCycle } from './scheduler';
 import { calculateCriticalPath } from './criticalPath';
+import { generateId, safeDeepClone } from './id';
 import { DEFAULT_PROJECT_SETTINGS, type Dependency, type FilterState, type Task } from './types';
 
 const defaultFilter: FilterState = {
@@ -206,5 +207,36 @@ describe('scheduler & critical path', () => {
     expect(cpm.criticalTaskIds.has('B')).toBe(true);
     expect(cpm.criticalTaskIds.has('C')).toBe(false);
     expect(cpm.criticalDependencyIds.has('d1')).toBe(true);
+  });
+});
+
+describe('id & clone utilities', () => {
+  it('generates prefixed unique IDs even without crypto.randomUUID', () => {
+    const id1 = generateId('t');
+    const id2 = generateId('t');
+    expect(id1).toMatch(/^t-[0-9a-f]{8}$/i);
+    expect(id1).not.toBe(id2);
+
+    const origCrypto = globalThis.crypto;
+    try {
+      Object.defineProperty(globalThis, 'crypto', {
+        value: { getRandomValues: origCrypto.getRandomValues.bind(origCrypto) },
+        configurable: true,
+      });
+      const fallbackId = generateId('proj', 8);
+      expect(fallbackId).toMatch(/^proj-[0-9a-f]{8}$/i);
+    } finally {
+      Object.defineProperty(globalThis, 'crypto', {
+        value: origCrypto,
+        configurable: true,
+      });
+    }
+  });
+
+  it('deep clones objects safely', () => {
+    const obj = { a: 1, nested: { list: [1, 2, 3] } };
+    const cloned = safeDeepClone(obj);
+    cloned.nested.list.push(4);
+    expect(obj.nested.list).toEqual([1, 2, 3]);
   });
 });

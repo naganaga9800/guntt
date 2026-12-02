@@ -189,7 +189,7 @@ export const WbsTable: React.FC<WbsTableProps> = ({
           return (
             <div
               key={task.id}
-              draggable
+              draggable={!compactMobileSplit}
               onDragStart={(e) => handleDragStart(e, task.id)}
               onDragOver={(e) => handleDragOverRow(e, task.id)}
               onDragLeave={() => {
@@ -566,20 +566,21 @@ export const WbsTable: React.FC<WbsTableProps> = ({
         <form
           onSubmit={handleQuickCreate}
           style={{ height: rowHeight }}
-          className="flex items-center px-3 gap-2 border-b border-slate-100 dark:border-slate-800/70 bg-slate-50/40 dark:bg-slate-900/30"
+          className="flex items-center px-2 sm:px-3 gap-1.5 sm:gap-2 border-b border-slate-100 dark:border-slate-800/70 bg-slate-50/40 dark:bg-slate-900/30"
         >
           <Plus className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           <input
             type="text"
+            enterKeyHint="done"
             value={quickTitle}
             onChange={(e) => setQuickTitle(e.target.value)}
             placeholder={compactMobileSplit ? 'タスクを追加...' : '新しいタスク名を入力して Enter...'}
-            className="flex-1 bg-transparent text-xs text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none"
+            className="flex-1 min-w-0 bg-transparent text-base sm:text-xs text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none"
           />
           {quickTitle.trim() && (
             <button
               type="submit"
-              className="text-[11px] font-medium px-2 py-0.5 rounded bg-indigo-600 text-white"
+              className="shrink-0 text-[11px] font-medium px-2 py-0.5 rounded bg-indigo-600 text-white active:bg-indigo-700"
             >
               追加
             </button>
@@ -611,12 +612,14 @@ const InlineTextInput: React.FC<{
     <input
       ref={inputRef}
       type="text"
+      enterKeyHint="done"
       value={val}
       onChange={(e) => setVal(e.target.value)}
       onBlur={() => onCommit(val)}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
+        if (e.nativeEvent.isComposing) return;
         if (e.key === 'Enter') {
           e.preventDefault();
           onCommit(val);
@@ -625,7 +628,7 @@ const InlineTextInput: React.FC<{
           onCancel();
         }
       }}
-      className="w-full px-1 py-0.5 text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-indigo-500 rounded focus:outline-none"
+      className="w-full min-w-0 px-1 py-0.5 text-base sm:text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-indigo-500 rounded focus:outline-none"
     />
   );
 };
@@ -649,14 +652,19 @@ const InlineDateInput: React.FC<{
       value={val}
       onChange={(e) => {
         setVal(e.target.value);
-        if (e.target.value) onCommit(e.target.value);
       }}
       onBlur={() => onCommit(val)}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === 'Enter') onCommit(val);
-        if (e.key === 'Escape') onCancel();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          onCommit(val);
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          onCancel();
+        }
       }}
       className="w-full text-[10px] bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-indigo-500 rounded px-0.5 py-0.5 focus:outline-none"
     />
@@ -685,6 +693,8 @@ const InlineNumberInput: React.FC<{
     <input
       ref={inputRef}
       type="number"
+      inputMode="numeric"
+      enterKeyHint="done"
       min={0}
       max={100}
       value={val}
@@ -693,10 +703,17 @@ const InlineNumberInput: React.FC<{
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === 'Enter') submit();
-        if (e.key === 'Escape') onCancel();
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submit();
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          onCancel();
+        }
       }}
-      className="w-full text-right text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-indigo-500 rounded px-1 py-0.5 focus:outline-none"
+      className="w-full text-right text-base sm:text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-indigo-500 rounded px-1 py-0.5 focus:outline-none"
     />
   );
 };
@@ -721,13 +738,13 @@ const AssigneePopover: React.FC<{
   const popRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: PointerEvent) => {
       if (popRef.current && !popRef.current.contains(e.target as Node)) {
         onClose();
       }
     };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
+    window.addEventListener('pointerdown', onDown);
+    return () => window.removeEventListener('pointerdown', onDown);
   }, [onClose]);
 
   return (
@@ -760,30 +777,32 @@ const AssigneePopover: React.FC<{
           );
         })}
       </div>
-      <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          onCreateMember();
+        }}
+        className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1"
+      >
         <input
           type="text"
+          enterKeyHint="done"
           value={newMemberName}
           onChange={(e) => setNewMemberName(e.target.value)}
           onKeyDown={(e) => {
             e.stopPropagation();
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              onCreateMember();
-            }
           }}
           placeholder="新規メンバー..."
-          className="flex-1 min-w-0 text-xs px-1.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
+          className="flex-1 min-w-0 text-base sm:text-xs px-1.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
         />
         <button
-          type="button"
-          onClick={onCreateMember}
-          className="p-1 rounded bg-indigo-600 text-white hover:bg-indigo-700"
+          type="submit"
+          className="shrink-0 p-1.5 sm:p-1 rounded bg-indigo-600 text-white hover:bg-indigo-700"
           title="メンバーを追加して割り当て"
         >
           <UserPlus className="w-3.5 h-3.5" />
         </button>
-      </div>
+      </form>
     </div>
   );
 };

@@ -87,13 +87,22 @@ export const TaskInspectorDrawer: React.FC<TaskInspectorDrawerProps> = ({ allRow
             </span>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => openInspector(null)}
-          className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => openInspector(null)}
+            className="md:hidden px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-semibold"
+          >
+            完了
+          </button>
+          <button
+            type="button"
+            onClick={() => openInspector(null)}
+            className="hidden md:inline-flex p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Body */}
@@ -103,9 +112,10 @@ export const TaskInspectorDrawer: React.FC<TaskInspectorDrawerProps> = ({ allRow
           <label className="block text-[11px] font-semibold text-slate-500 mb-1">タスク名</label>
           <input
             type="text"
+            enterKeyHint="done"
             value={task.title}
             onChange={(e) => updateTask(task.id, { title: e.target.value })}
-            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base md:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
           />
         </div>
 
@@ -398,7 +408,7 @@ export const TaskInspectorDrawer: React.FC<TaskInspectorDrawerProps> = ({ allRow
             value={task.notes}
             onChange={(e) => updateTask(task.id, { notes: e.target.value })}
             placeholder="完了条件や補足事項を記入..."
-            className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 resize-y"
+            className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base md:text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 resize-y"
           />
         </div>
       </div>

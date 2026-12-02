@@ -7,6 +7,7 @@ import {
   type Task,
 } from '../domain/types';
 import { isValidISODate, todayISODate } from '../domain/dateUtils';
+import { generateId } from '../domain/id';
 
 export interface GunttJsonExport {
   schemaVersion: 1;
@@ -34,13 +35,13 @@ export function parseProjectFromJson(raw: string): ProjectSnapshot {
   }
 
   const now = Date.now();
-  const newProjectId = `proj-${crypto.randomUUID().slice(0, 8)}`;
+  const newProjectId = generateId('proj');
   const today = todayISODate();
 
   const memberIdMap = new Map<string, string>();
   const rawMembers = Array.isArray(data.project.members) ? data.project.members : [];
   const members: Member[] = rawMembers.map((m, idx) => {
-    const newId = `mem-${crypto.randomUUID().slice(0, 8)}`;
+    const newId = generateId('mem');
     memberIdMap.set(m.id ?? String(idx), newId);
     return {
       id: newId,
@@ -68,12 +69,12 @@ export function parseProjectFromJson(raw: string): ProjectSnapshot {
   const taskIdMap = new Map<string, string>();
   for (const rawTask of data.tasks) {
     if (rawTask && typeof rawTask.id === 'string') {
-      taskIdMap.set(rawTask.id, `t-${crypto.randomUUID().slice(0, 8)}`);
+      taskIdMap.set(rawTask.id, generateId('t'));
     }
   }
 
   const tasks: Task[] = data.tasks.map((rawTask, idx) => {
-    const newId = taskIdMap.get(rawTask.id) ?? `t-${crypto.randomUUID().slice(0, 8)}`;
+    const newId = taskIdMap.get(rawTask.id) ?? generateId('t');
     const startDate = isValidISODate(rawTask.startDate) ? rawTask.startDate : today;
     const endDate = isValidISODate(rawTask.endDate) ? rawTask.endDate : startDate;
     const type =
@@ -118,7 +119,7 @@ export function parseProjectFromJson(raw: string): ProjectSnapshot {
     const toTaskId = taskIdMap.get(dep.toTaskId);
     if (!fromTaskId || !toTaskId || fromTaskId === toTaskId) continue;
     dependencies.push({
-      id: `dep-${crypto.randomUUID().slice(0, 8)}`,
+      id: generateId('dep'),
       projectId: newProjectId,
       fromTaskId,
       toTaskId,

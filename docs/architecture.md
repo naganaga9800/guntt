@@ -60,13 +60,14 @@ flowchart TD
 src/
 ├── domain/                         # UI非依存のドメインロジック
 │   ├── types.ts                    # コア型定義・カラー定数・デフォルト設定
+│   ├── id.ts                       # 非HTTPS環境対応の安全なID生成・ディープクローン
 │   ├── dateUtils.ts                # YYYY-MM-DD 整数日インデックス演算・稼働日計算
 │   ├── calendar.ts                 # 日本の国民の祝日計算（振替休日・国民の休日対応）
 │   ├── wbs.ts                      # 階層構築・WBS採番・親集計・フィルタ行生成
 │   ├── scheduler.ts                # 循環検出・カスケードスケジュール・制約違反検出
 │   ├── criticalPath.ts             # CPM（ES/EF/LS/LF・スラック・クリティカル経路）
 │   ├── sampleData.ts               # 初回起動用サンプルプロジェクト生成
-│   └── domain.test.ts              # ドメイン単体テスト（9テスト）
+│   └── domain.test.ts              # ドメイン単体テスト（11テスト）
 ├── store/                          # 状態管理
 │   ├── projectStore.ts             # プロジェクト/タスク/依存CRUD・Undo/Redo・自動永続化
 │   └── uiStore.ts                  # 表示設定・ズーム・フィルタ・選択・トースト・localStorage永続化
