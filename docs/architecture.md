@@ -83,7 +83,7 @@ src/
 ├── components/
 │   ├── layout/
 │   │   ├── TopBar.tsx              # プロジェクト切替・保存状態・Undo/Redo・基準線・テーマ切替
-│   │   ├── Toolbar.tsx             # 追加・複数選択一括操作・検索/フィルタ（モバイル折りたたみ対応）・ズーム
+│   │   ├── Toolbar.tsx             # 追加・一括操作・検索/フィルタと表示/スケジュール操作の分離ボタン・ズーム
 │   │   ├── StatusBar.tsx           # 進捗サマリー・期限超過・依存違反・CP期間表示（デスクトップ）
 │   │   └── ToastContainer.tsx      # Undoアクション付きトースト通知
 │   ├── wbs/
@@ -176,6 +176,7 @@ erDiagram
    - `useIsMobile`（`max-width: 767px`）によりスマホ幅を検知し、画面下部のナビバーで `split`（左に幅 42% のコンパクトなタスク名列＋右にタイムライン）/ `list`（WBS 全画面）/ `timeline`（タイムライン全画面）の 3 モードを切り替えます。
    - タスク詳細ドロワーはモバイル時に全画面シートへ自動切替し、`Toolbar` は「検索・絞り込みフィルタ」ボタンと「表示・スケジュール操作（クリティカルパス・依存線・自動連動・マイルストーン追加・行密度）」ボタンを分離して排他的に折りたたみ表示します。
    - タッチ入力（`pointerType === 'touch'`）ではタイムラインバーの誤ドラッグを防止してスワイプスクロールを優先し、タップ選択＋詳細シートから安全に編集できます。`100dvh` と `viewport-fit=cover` によりモバイルブラウザの動的アドレスバーにも対応しています。
+   - 非 HTTPS（LAN / Tailscale IP）アクセスでも全フォーム submit やタスク作成が失敗しないよう、`src/domain/id.ts` に `crypto.getRandomValues` フォールバック付き `generateId()` と `safeDeepClone()` を集約しています。また日本語 IME 変換中（`isComposing`）の誤確定防止、狭幅フォームの `minW="0"` / `flexShrink={0}`、iOS 自動ズーム防止（16px 入力）および `maxH="90dvh"` モーダル設計を採用しています。
    - 開発サーバーは `vite.config.ts` で `host: '0.0.0.0'` / `allowedHosts: true` を設定しており、LAN や Tailscale（IP / MagicDNS）経由での実機検証・利用が可能です。
 
 ---
@@ -194,5 +195,5 @@ erDiagram
 
 Vitest により以下の自動テストを備えています（`npm test` で実行）。
 
-- [src/domain/domain.test.ts](../src/domain/domain.test.ts): 日付往復・うるう年、日本の祝日・振替休日、営業日計算、WBS 親集計・フィルタ時親維持、循環依存検出、自動スケジュール連動、制約違反検知、クリティカルパス算出（9 テスト）
+- [src/domain/domain.test.ts](../src/domain/domain.test.ts): 日付往復・うるう年、日本の祝日・振替休日、営業日計算、WBS 親集計・フィルタ時親維持、循環依存検出、自動スケジュール連動、制約違反検知、クリティカルパス算出、非 HTTPS フォールバック ID 生成・ディープクローン（11 テスト）
 - [src/persistence/io.test.ts](../src/persistence/io.test.ts): JSON 往復復元、CSV による WBS 階層および先行タスク依存関係の往復復元（2 テスト）
