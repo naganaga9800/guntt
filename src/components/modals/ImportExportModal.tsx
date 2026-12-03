@@ -46,6 +46,8 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
   const zoomLevel = useUiStore((s) => s.zoomLevel);
   const showCriticalPath = useUiStore((s) => s.showCriticalPath);
   const showDependencies = useUiStore((s) => s.showDependencies);
+  const showProgressLine = useUiStore((s) => s.showProgressLine);
+  const progressLineDate = useUiStore((s) => s.progressLineDate);
   const pushToast = useUiStore((s) => s.pushToast);
 
   const currentProject = useProjectStore((s) => s.currentProject);
@@ -71,6 +73,8 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
     zoom: zoomLevel,
     showCriticalPath,
     showDependencies,
+    showProgressLine,
+    progressLineDate,
   };
 
   const handleExportJson = () => {

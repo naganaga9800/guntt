@@ -35,6 +35,7 @@ import {
   toDayIndex,
   type DayCalendarKind,
 } from '../../domain/dateUtils';
+import { computeProgressLine } from '../../domain/progressLine';
 import { useProjectStore } from '../../store/projectStore';
 import { useUiStore } from '../../store/uiStore';
 
@@ -109,6 +110,8 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
   const showDependencies = useUiStore((s) => s.showDependencies);
   const showTodayLine = useUiStore((s) => s.showTodayLine);
   const showBaseline = useUiStore((s) => s.showBaseline);
+  const showProgressLine = useUiStore((s) => s.showProgressLine);
+  const progressLineDate = useUiStore((s) => s.progressLineDate);
   const selectedTaskIds = useUiStore((s) => s.selectedTaskIds);
   const selectTask = useUiStore((s) => s.selectTask);
   const openInspector = useUiStore((s) => s.openInspector);
@@ -658,6 +661,32 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
     : null;
 
   const todayX = (todayIdx - startDayIdx) * dayWidth + dayWidth / 2;
+
+  const progressLineResult = useMemo(() => {
+    if (!showProgressLine || !settings) return null;
+    return computeProgressLine(rows, {
+      referenceDate: progressLineDate || todayISO,
+      startDayIdx,
+      dayWidth,
+      rowHeight,
+      bodyHeight,
+      settings,
+      calendar: projectCalendar,
+      members: projectMembers,
+    });
+  }, [
+    showProgressLine,
+    progressLineDate,
+    todayISO,
+    rows,
+    startDayIdx,
+    dayWidth,
+    rowHeight,
+    bodyHeight,
+    settings,
+    projectCalendar,
+    projectMembers,
+  ]);
 
   return (
     <Box position="relative" flex="1" h="full" overflow="hidden" bg="bg" userSelect="none">
@@ -1477,6 +1506,104 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
                 </React.Fragment>
               );
             })}
+
+            {/* Progress Line (イナズマ線 M4) Overlay */}
+            {showProgressLine && progressLineResult && (
+              <>
+                {/* 基準日ガイド破線（今日と異なる基準日の場合は基準日バッジも表示） */}
+                {progressLineDate && progressLineDate !== todayISO && (
+                  <Box
+                    position="absolute"
+                    top="0"
+                    bottom="0"
+                    left={`${progressLineResult.refX}px`}
+                    w="1px"
+                    borderLeftWidth="1.5px"
+                    borderStyle="dashed"
+                    borderColor="#6366f1"
+                    zIndex={24}
+                    pointerEvents="none"
+                  >
+                    <Badge
+                      position="sticky"
+                      top="1"
+                      ml="-24px"
+                      size="sm"
+                      variant="solid"
+                      colorScheme="indigo"
+                      fullRounded
+                      fontSize="9px"
+                      px="1.5"
+                    >
+                      基準 {formatShortDate(progressLineDate)}
+                    </Badge>
+                  </Box>
+                )}
+
+                <svg
+                  width={totalWidth}
+                  height={bodyHeight}
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    zIndex: 25,
+                    pointerEvents: 'none',
+                  }}
+                >
+                  {/* 基準日垂直ガイドライン */}
+                  <line
+                    x1={progressLineResult.refX}
+                    y1={0}
+                    x2={progressLineResult.refX}
+                    y2={bodyHeight}
+                    stroke={isDark ? 'rgba(129, 140, 248, 0.35)' : 'rgba(79, 70, 229, 0.25)'}
+                    strokeWidth={1.5}
+                    strokeDasharray="3 3"
+                  />
+                  {/* イナズマ折れ線 */}
+                  <path
+                    d={progressLineResult.svgPath}
+                    fill="none"
+                    stroke={isDark ? '#fbbf24' : '#d97706'}
+                    strokeWidth={2.2}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  />
+                  {/* 各タスク行の進み/遅れ頂点ドット */}
+                  {progressLineResult.points.map((pt) => {
+                    if (pt.status === 'neutral' || !pt.taskId) return null;
+                    const fill =
+                      pt.status === 'behind'
+                        ? '#e11d48'
+                        : pt.status === 'ahead'
+                          ? '#059669'
+                          : '#4f46e5';
+                    const statusLabel =
+                      pt.status === 'behind'
+                        ? `約${Math.abs(pt.deltaDays)}日遅れ`
+                        : pt.status === 'ahead'
+                          ? `約${pt.deltaDays}日前倒し`
+                          : '予定通り';
+                    return (
+                      <circle
+                        key={`pl-pt-${pt.taskId}`}
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={4.2}
+                        fill={fill}
+                        stroke={isDark ? '#09090b' : '#ffffff'}
+                        strokeWidth={1.5}
+                        style={{ pointerEvents: 'auto', cursor: 'help' }}
+                      >
+                        <title>
+                          {`${pt.title}\n基準日 ${progressLineResult.referenceDate} 時点: 予定 ${pt.expectedProgress}% / 実績 ${pt.actualProgress}% (${statusLabel})`}
+                        </title>
+                      </circle>
+                    );
+                  })}
+                </svg>
+              </>
+            )}
 
             {/* Dependency Edit Popover */}
             {selectedDep && depPopupPos && (

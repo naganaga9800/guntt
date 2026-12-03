@@ -13,6 +13,7 @@ import {
   toDayIndex,
 } from '../domain/dateUtils';
 import { isJapaneseHoliday } from '../domain/calendar';
+import { computeProgressLine } from '../domain/progressLine';
 import { triggerFileDownload } from './jsonIO';
 
 function escXml(str: string): string {
@@ -45,6 +46,8 @@ export interface ExportRenderOptions {
   zoom: ZoomLevel;
   showCriticalPath: boolean;
   showDependencies: boolean;
+  showProgressLine?: boolean;
+  progressLineDate?: string | null;
 }
 
 /**
@@ -55,7 +58,17 @@ export function buildFullGanttSvg(opts: ExportRenderOptions): {
   width: number;
   height: number;
 } {
-  const { project, rows, dependencies, criticalDependencyIds, zoom, showCriticalPath, showDependencies } = opts;
+  const {
+    project,
+    rows,
+    dependencies,
+    criticalDependencyIds,
+    zoom,
+    showCriticalPath,
+    showDependencies,
+    showProgressLine,
+    progressLineDate,
+  } = opts;
   const memberMap = new Map<string, Member>(project.members.map((m) => [m.id, m]));
 
   const titleHeight = 52;
@@ -289,6 +302,36 @@ export function buildFullGanttSvg(opts: ExportRenderOptions): {
     parts.push(
       `<line x1="${tx}" y1="${titleHeight}" x2="${tx}" y2="${gridTop + bodyHeight}" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="4 3" />`
     );
+  }
+
+  // イナズマ線 (Progress Line)
+  if (showProgressLine) {
+    const pl = computeProgressLine(rows, {
+      referenceDate: progressLineDate || todayISODate(),
+      startDayIdx: minIdx,
+      dayWidth,
+      rowHeight,
+      bodyHeight,
+      settings: project.settings,
+      calendar: project.calendar,
+      members: project.members,
+    });
+    const shiftedPoints = [`M ${(tableWidth + pl.refX).toFixed(1)} ${gridTop}`];
+    for (const pt of pl.points) {
+      shiftedPoints.push(`L ${(tableWidth + pt.x).toFixed(1)} ${(gridTop + pt.y).toFixed(1)}`);
+    }
+    shiftedPoints.push(`L ${(tableWidth + pl.refX).toFixed(1)} ${gridTop + bodyHeight}`);
+    parts.push(
+      `<path d="${shiftedPoints.join(' ')}" fill="none" stroke="#d97706" stroke-width="2" stroke-linejoin="round" />`
+    );
+    for (const pt of pl.points) {
+      if (pt.status === 'neutral' || !pt.taskId) continue;
+      const fill =
+        pt.status === 'behind' ? '#e11d48' : pt.status === 'ahead' ? '#059669' : '#4f46e5';
+      parts.push(
+        `<circle cx="${(tableWidth + pt.x).toFixed(1)}" cy="${(gridTop + pt.y).toFixed(1)}" r="3.5" fill="${fill}" stroke="#ffffff" stroke-width="1.2" />`
+      );
+    }
   }
 
   // テーブル右区切り線

@@ -31,10 +31,12 @@ import {
   Search,
   SlidersHorizontal,
   Trash2,
+  TrendingUp,
   X,
   Zap,
 } from 'lucide-react';
 import type { StatusFilter, ZoomLevel } from '../../domain/types';
+import { todayISODate } from '../../domain/dateUtils';
 import { isFilterActive } from '../../domain/wbs';
 import { useProjectStore } from '../../store/projectStore';
 import { useUiStore } from '../../store/uiStore';
@@ -62,6 +64,10 @@ export const Toolbar: React.FC = () => {
   const toggleCriticalPath = useUiStore((s) => s.toggleCriticalPath);
   const showDependencies = useUiStore((s) => s.showDependencies);
   const toggleDependencies = useUiStore((s) => s.toggleDependencies);
+  const showProgressLine = useUiStore((s) => s.showProgressLine);
+  const toggleProgressLine = useUiStore((s) => s.toggleProgressLine);
+  const progressLineDate = useUiStore((s) => s.progressLineDate);
+  const setProgressLineDate = useUiStore((s) => s.setProgressLineDate);
   const filter = useUiStore((s) => s.filter);
   const setFilter = useUiStore((s) => s.setFilter);
   const resetFilter = useUiStore((s) => s.resetFilter);
@@ -373,6 +379,31 @@ export const Toolbar: React.FC = () => {
 
           {/* Desktop Toggles */}
           <HStack display={{ base: 'none', md: 'flex' }} gap="1">
+            <Tooltip content="イナズマ線（基準日に対する進み/遅れ）を表示">
+              <Button
+                size="xs"
+                variant={showProgressLine ? 'subtle' : 'outline'}
+                colorScheme={showProgressLine ? 'amber' : undefined}
+                bg={showProgressLine ? undefined : 'bg'}
+                startIcon={<TrendingUp size={13} />}
+                onClick={toggleProgressLine}
+              >
+                <Text display={{ base: 'none', xl: 'inline' }}>イナズマ線</Text>
+              </Button>
+            </Tooltip>
+
+            {showProgressLine && (
+              <Input
+                type="date"
+                size="xs"
+                w="116px"
+                bg="bg"
+                title="イナズマ線の基準日（既定: 今日）"
+                value={progressLineDate ?? todayISODate()}
+                onChange={(e) => setProgressLineDate(e.target.value || null)}
+              />
+            )}
+
             <Tooltip content="クリティカルパス強調表示">
               <Button
                 size="xs"
@@ -533,6 +564,16 @@ export const Toolbar: React.FC = () => {
             <HStack gap="1.5" flexWrap="wrap">
               <Button
                 size="xs"
+                variant={showProgressLine ? 'subtle' : 'outline'}
+                colorScheme={showProgressLine ? 'amber' : undefined}
+                bg={showProgressLine ? undefined : 'bg'}
+                startIcon={<TrendingUp size={13} />}
+                onClick={toggleProgressLine}
+              >
+                イナズマ線
+              </Button>
+              <Button
+                size="xs"
                 variant={showCriticalPath ? 'subtle' : 'outline'}
                 colorScheme={showCriticalPath ? 'rose' : undefined}
                 bg={showCriticalPath ? undefined : 'bg'}
@@ -593,6 +634,32 @@ export const Toolbar: React.FC = () => {
                 {density === 'comfortable' ? 'コンパクト表示' : '標準行高'}
               </Button>
             </HStack>
+            {showProgressLine && (
+              <HStack gap="1.5" pt="1">
+                <Text fontSize="11px" color="fg.muted" flexShrink={0}>
+                  イナズマ線基準日:
+                </Text>
+                <Input
+                  type="date"
+                  size="xs"
+                  flex="1"
+                  minW="0"
+                  bg="bg"
+                  value={progressLineDate ?? todayISODate()}
+                  onChange={(e) => setProgressLineDate(e.target.value || null)}
+                />
+                {progressLineDate && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    flexShrink={0}
+                    onClick={() => setProgressLineDate(null)}
+                  >
+                    今日
+                  </Button>
+                )}
+              </HStack>
+            )}
           </VStack>
         </Collapse>
       </Box>

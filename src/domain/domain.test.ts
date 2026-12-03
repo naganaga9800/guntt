@@ -16,6 +16,7 @@ import { buildComputedRows, computeRollups, getDescendantIds } from './wbs';
 import { cascadeSchedule, findViolatedDependencyIds, wouldCreateCycle } from './scheduler';
 import { calculateCriticalPath } from './criticalPath';
 import { computeProjectVarianceSummary, computeTaskVariance, formatVarianceDays } from './variance';
+import { computeProgressLine } from './progressLine';
 import { generateId, safeDeepClone } from './id';
 import {
   DEFAULT_PROJECT_SETTINGS,
@@ -380,5 +381,92 @@ describe('plan vs actual variance (M2)', () => {
     expect(summary.delayedCount).toBe(1);
     expect(summary.maxDelayDays).toBe(3);
     expect(summary.onTimeRate).toBe(0);
+  });
+});
+
+describe('progress line / inazuma-sen (M4)', () => {
+  it('detects behind, ahead, neutral future, and neutral completed tasks accurately', () => {
+    const settings = { ...DEFAULT_PROJECT_SETTINGS, workdays: [0, 1, 2, 3, 4, 5, 6] };
+    const tasks: Task[] = [
+      {
+        id: 'done-past',
+        projectId: 'p',
+        parentId: null,
+        order: 0,
+        type: 'task',
+        title: 'Done Past',
+        startDate: '2026-06-01',
+        endDate: '2026-06-03',
+        progress: 100,
+        assigneeIds: [],
+        notes: '',
+        collapsed: false,
+      },
+      {
+        id: 'behind',
+        projectId: 'p',
+        parentId: null,
+        order: 1,
+        type: 'task',
+        title: 'Behind Task',
+        startDate: '2026-06-01',
+        endDate: '2026-06-10',
+        progress: 10, // 基準日 6/05 時点で 10% なので遅れ
+        assigneeIds: [],
+        notes: '',
+        collapsed: false,
+      },
+      {
+        id: 'ahead',
+        projectId: 'p',
+        parentId: null,
+        order: 2,
+        type: 'task',
+        title: 'Ahead Task',
+        startDate: '2026-06-05',
+        endDate: '2026-06-10',
+        progress: 80, // 基準日 6/05 時点で 80% なので前倒し
+        assigneeIds: [],
+        notes: '',
+        collapsed: false,
+      },
+      {
+        id: 'future',
+        projectId: 'p',
+        parentId: null,
+        order: 3,
+        type: 'task',
+        title: 'Future Task',
+        startDate: '2026-06-12',
+        endDate: '2026-06-15',
+        progress: 0,
+        assigneeIds: [],
+        notes: '',
+        collapsed: false,
+      },
+    ];
+    const cpm = calculateCriticalPath(tasks, [], settings);
+    const rows = buildComputedRows(tasks, defaultFilter, cpm, settings, '2026-06-05');
+    const result = computeProgressLine(rows, {
+      referenceDate: '2026-06-05',
+      startDayIdx: toDayIndex('2026-06-01'),
+      dayWidth: 36,
+      rowHeight: 38,
+      bodyHeight: 300,
+      settings,
+    });
+
+    expect(result.points[0].status).toBe('neutral');
+    expect(result.points[0].x).toBe(result.refX);
+
+    expect(result.points[1].status).toBe('behind');
+    expect(result.points[1].x).toBeLessThan(result.refX);
+
+    expect(result.points[2].status).toBe('ahead');
+    expect(result.points[2].x).toBeGreaterThan(result.refX);
+
+    expect(result.points[3].status).toBe('neutral');
+    expect(result.points[3].x).toBe(result.refX);
+    expect(result.svgPath).toContain('M ');
   });
 });
