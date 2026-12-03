@@ -16,6 +16,7 @@ import {
   VStack,
 } from '@yamada-ui/react';
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
@@ -66,6 +67,8 @@ const TOGGLEABLE_COLUMNS: Array<{ key: FixedWbsColumnKey; label: string }> = [
   { key: 'variance', label: '予実差 (Δ)' },
   { key: 'actualStartDate', label: '実績開始日' },
   { key: 'actualEndDate', label: '実績終了日' },
+  { key: 'float', label: '余裕日 (TF/FF)' },
+  { key: 'estimatedHours', label: '見積工数 (h)' },
   { key: 'progress', label: '進捗 (%)' },
 ];
 
@@ -79,6 +82,8 @@ const DEFAULT_COL_WIDTHS: Record<string, number> = {
   variance: 52,
   actualStartDate: 74,
   actualEndDate: 74,
+  float: 62,
+  estimatedHours: 58,
   progress: 64,
 };
 
@@ -459,6 +464,49 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                 />
               </Box>
             )}
+            {!compactMobileSplit && isColVisible('float') && (
+              <Box
+                position="relative"
+                w={`${getColWidth('float')}px`}
+                flexShrink={0}
+                h="full"
+                px="1"
+                display={{ base: 'none', lg: 'flex' }}
+                alignItems="center"
+                justifyContent="flex-end"
+                title="トータルフロート / フリーフロート（営業日）"
+              >
+                TF/FF
+                <ColumnResizeHandle
+                  onPointerDown={(e) =>
+                    handleStartColumnResize(e, 'float', getColWidth('float'))
+                  }
+                />
+              </Box>
+            )}
+            {!compactMobileSplit && isColVisible('estimatedHours') && (
+              <Box
+                position="relative"
+                w={`${getColWidth('estimatedHours')}px`}
+                flexShrink={0}
+                h="full"
+                px="1"
+                display={{ base: 'none', lg: 'flex' }}
+                alignItems="center"
+                justifyContent="flex-end"
+              >
+                工数(h)
+                <ColumnResizeHandle
+                  onPointerDown={(e) =>
+                    handleStartColumnResize(
+                      e,
+                      'estimatedHours',
+                      getColWidth('estimatedHours')
+                    )
+                  }
+                />
+              </Box>
+            )}
             {!compactMobileSplit && isColVisible('progress') && (
               <Box
                 position="relative"
@@ -813,6 +861,16 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                   >
                     {task.title}
                   </Text>
+                )}
+
+                {row.constraintViolated && (
+                  <Box
+                    flexShrink={0}
+                    color="amber.500"
+                    title={row.constraintMessage ?? 'スケジュール制約違反'}
+                  >
+                    <AlertTriangle size={12} />
+                  </Box>
                 )}
 
                 {task.pinned && (
@@ -1230,6 +1288,78 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                     '—'
                   )}
                 </Center>
+              )}
+
+              {/* Float Cell (TF / FF) */}
+              {!compactMobileSplit && isColVisible('float') && (
+                <Box
+                  w={`${getColWidth('float')}px`}
+                  flexShrink={0}
+                  px="1"
+                  textAlign="right"
+                  fontFamily="mono"
+                  fontSize="11px"
+                  color={
+                    row.totalFloatDays !== null && row.totalFloatDays <= 0
+                      ? 'fg.error'
+                      : 'fg.muted'
+                  }
+                  display={{ base: 'none', lg: 'block' }}
+                  title={
+                    row.totalFloatDays !== null
+                      ? `Total Float: ${row.totalFloatDays}営業日 / Free Float: ${row.freeFloatDays ?? 0}営業日`
+                      : 'サマリー行'
+                  }
+                  onClick={(e) => handleRowClick(e, task.id, 'float')}
+                >
+                  {row.totalFloatDays !== null
+                    ? `${row.totalFloatDays}/${row.freeFloatDays ?? 0}`
+                    : '—'}
+                </Box>
+              )}
+
+              {/* Estimated Hours Cell */}
+              {!compactMobileSplit && isColVisible('estimatedHours') && (
+                <Flex
+                  w={`${getColWidth('estimatedHours')}px`}
+                  flexShrink={0}
+                  h="full"
+                  px="1.5"
+                  align="center"
+                  justify="flex-end"
+                  fontFamily="mono"
+                  fontSize="11px"
+                  color={task.estimatedHours !== undefined ? 'fg.emphasized' : 'fg.subtle'}
+                  display={{ base: 'none', lg: 'flex' }}
+                  cursor={isSummary || isMilestone ? 'default' : 'pointer'}
+                  boxShadow={
+                    isCellFocused('estimatedHours') ? 'inset 0 0 0 2px #6366f1' : undefined
+                  }
+                  rounded="sm"
+                  onClick={(e) => {
+                    handleRowClick(e, task.id, 'estimatedHours');
+                    if (!isSummary && !isMilestone) {
+                      setEditingCell({ taskId: task.id, column: 'estimatedHours' });
+                    }
+                  }}
+                >
+                  {!isSummary && !isMilestone && isCellEditing('estimatedHours') ? (
+                    <InlineNumberInput
+                      initialValue={task.estimatedHours ?? 0}
+                      min={0}
+                      max={10000}
+                      onCommit={(val, dir) => {
+                        updateTask(task.id, { estimatedHours: val > 0 ? val : undefined });
+                        finishEditAndMove(task.id, 'estimatedHours', dir);
+                      }}
+                      onCancel={() => setEditingCell(null)}
+                    />
+                  ) : task.estimatedHours !== undefined ? (
+                    `${task.estimatedHours}h`
+                  ) : (
+                    '—'
+                  )}
+                </Flex>
               )}
 
               {/* Progress Cell */}

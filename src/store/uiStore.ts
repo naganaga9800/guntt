@@ -59,8 +59,13 @@ export const DEFAULT_FILTER: FilterState = {
   customFilters: [],
 };
 
-// 既定では予実差は表示、実績開始/終了日はオプション列として非表示スタート
-const DEFAULT_HIDDEN_COLUMNS: FixedWbsColumnKey[] = ['actualStartDate', 'actualEndDate'];
+// 既定では予実差は表示、実績開始/終了日・余裕日(TF/FF)・見積工数はオプション列として非表示スタート
+const DEFAULT_HIDDEN_COLUMNS: FixedWbsColumnKey[] = [
+  'actualStartDate',
+  'actualEndDate',
+  'float',
+  'estimatedHours',
+];
 
 interface UiState {
   zoomLevel: ZoomLevel;

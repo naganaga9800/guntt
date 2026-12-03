@@ -697,3 +697,124 @@ describe('spreadsheet TSV copy & paste (M3)', () => {
     });
   });
 });
+
+describe('advanced scheduling engine: strict CPM, TF/FF & constraints (S4)', () => {
+  it('separates Total Float (TF) and Free Float (FF) accurately on branching network', () => {
+    // すべて稼働日にして数値検証を明確化
+    // Path1 (Critical): A(3d) -> B(5d) => Total 8d
+    // Path2 (Non-critical): C(2d) -> D(2d) => Total 4d (TF=4d for both C & D, FF=0d for C, FF=4d for D)
+    const settings = { ...DEFAULT_PROJECT_SETTINGS, workdays: [0, 1, 2, 3, 4, 5, 6] };
+    const tasks: Task[] = [
+      {
+        id: 'A',
+        projectId: 'p',
+        parentId: null,
+        order: 0,
+        type: 'task',
+        title: 'A',
+        startDate: '2026-08-01',
+        endDate: '2026-08-03', // 3d
+        progress: 0,
+        assigneeIds: [],
+        notes: '',
+        collapsed: false,
+      },
+      {
+        id: 'B',
+        projectId: 'p',
+        parentId: null,
+        order: 1,
+        type: 'task',
+        title: 'B',
+        startDate: '2026-08-04',
+        endDate: '2026-08-08', // 5d
+        progress: 0,
+        assigneeIds: [],
+        notes: '',
+        collapsed: false,
+      },
+      {
+        id: 'C',
+        projectId: 'p',
+        parentId: null,
+        order: 2,
+        type: 'task',
+        title: 'C',
+        startDate: '2026-08-01',
+        endDate: '2026-08-02', // 2d
+        progress: 0,
+        assigneeIds: [],
+        notes: '',
+        collapsed: false,
+      },
+      {
+        id: 'D',
+        projectId: 'p',
+        parentId: null,
+        order: 3,
+        type: 'task',
+        title: 'D',
+        startDate: '2026-08-03',
+        endDate: '2026-08-04', // 2d
+        progress: 0,
+        assigneeIds: [],
+        notes: '',
+        collapsed: false,
+      },
+    ];
+    const deps: Dependency[] = [
+      { id: 'd1', projectId: 'p', fromTaskId: 'A', toTaskId: 'B', type: 'FS', lagDays: 0 },
+      { id: 'd2', projectId: 'p', fromTaskId: 'C', toTaskId: 'D', type: 'FS', lagDays: 0 },
+    ];
+    const cpm = calculateCriticalPath(tasks, deps, settings);
+    expect(cpm.projectDurationDays).toBe(8);
+    expect(cpm.taskInfo.get('A')!.totalFloatDays).toBe(0);
+    expect(cpm.taskInfo.get('B')!.totalFloatDays).toBe(0);
+    expect(cpm.taskInfo.get('C')!.totalFloatDays).toBe(4);
+    expect(cpm.taskInfo.get('C')!.freeFloatDays).toBe(0);
+    expect(cpm.taskInfo.get('D')!.totalFloatDays).toBe(4);
+    expect(cpm.taskInfo.get('D')!.freeFloatDays).toBe(4);
+  });
+
+  it('detects FNLT / MSO constraint violations and computes workday-based CPM', () => {
+    const tasks: Task[] = [
+      {
+        id: 't1',
+        projectId: 'p',
+        parentId: null,
+        order: 0,
+        type: 'task',
+        title: 'Pred',
+        startDate: '2026-06-01', // 月
+        endDate: '2026-06-05', // 金 (5営業日)
+        progress: 0,
+        assigneeIds: [],
+        notes: '',
+        collapsed: false,
+      },
+      {
+        id: 't2',
+        projectId: 'p',
+        parentId: null,
+        order: 1,
+        type: 'task',
+        title: 'Constrained FNLT',
+        startDate: '2026-06-08', // 月
+        endDate: '2026-06-10', // 水 (3営業日)
+        progress: 0,
+        assigneeIds: [],
+        notes: '',
+        collapsed: false,
+        constraintType: 'FNLT',
+        constraintDate: '2026-06-09', // 火までに完了必須 -> 超過違反
+      },
+    ];
+    const deps: Dependency[] = [
+      { id: 'd1', projectId: 'p', fromTaskId: 't1', toTaskId: 't2', type: 'FS', lagDays: 0 },
+    ];
+    const cpm = calculateCriticalPath(tasks, deps, DEFAULT_PROJECT_SETTINGS);
+    expect(cpm.projectDurationDays).toBe(8); // 5営業日 + 3営業日
+    expect(cpm.taskInfo.get('t2')!.constraintViolated).toBe(true);
+    expect(cpm.taskInfo.get('t2')!.totalFloatDays).toBeLessThan(0);
+  });
+});

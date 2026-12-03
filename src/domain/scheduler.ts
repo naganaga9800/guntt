@@ -173,8 +173,8 @@ export function cascadeSchedule(
       const succRollup = rollups.get(dep.toTaskId);
       if (!succTask || !succRollup) continue;
 
-      // ピン留めタスクは自動移動から保護
-      if (succTask.pinned) continue;
+      // ピン留めタスク・MSO固定開始制約タスクは自動移動から保護
+      if (succTask.pinned || succTask.constraintType === 'MSO') continue;
 
       const evalCtx: CalendarEvalContext = {
         calendar: calCtx?.calendar,
@@ -188,7 +188,7 @@ export function cascadeSchedule(
         Boolean(settings.respectMemberLeaves && succTask.assigneeIds.length > 0);
 
       const succSpan = Math.max(0, diffDaysISO(succRollup.startDate, succRollup.endDate));
-      const requiredStart = computeConstrainedStartDate(
+      let requiredStart = computeConstrainedStartDate(
         predRollup.startDate,
         predRollup.endDate,
         succSpan,
@@ -196,6 +196,15 @@ export function cascadeSchedule(
         settings,
         evalCtx
       );
+      if (
+        succTask.constraintType === 'SNET' &&
+        succTask.constraintDate &&
+        toDayIndex(succTask.constraintDate) > toDayIndex(requiredStart)
+      ) {
+        requiredStart = useWorkingDays
+          ? snapForwardToWorkday(succTask.constraintDate, settings, evalCtx)
+          : succTask.constraintDate;
+      }
 
       const deltaDays = diffDaysISO(succRollup.startDate, requiredStart);
       if (deltaDays <= 0) continue;

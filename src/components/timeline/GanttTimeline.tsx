@@ -1236,6 +1236,41 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
                     />
                   )}
 
+                  {/* Float extension indicator (S4: CP表示ON時の Total / Free Float 延長点線) */}
+                  {showCriticalPath &&
+                    !row.hasChildren &&
+                    row.totalFloatDays !== null &&
+                    row.totalFloatDays > 0 && (
+                      <Box
+                        position="absolute"
+                        left={`${layout.right}px`}
+                        top={`${layout.cy - 2}px`}
+                        w={`${Math.max(8, row.totalFloatDays * dayWidth)}px`}
+                        h="4px"
+                        zIndex={12}
+                        borderTopWidth="2px"
+                        borderTopStyle="dashed"
+                        borderColor={isDark ? 'indigo.300' : 'indigo.500'}
+                        opacity={0.7}
+                        title={`余裕日数 — Total Float: ${row.totalFloatDays}営業日 / Free Float: ${row.freeFloatDays ?? 0}営業日`}
+                      >
+                        {row.freeFloatDays !== null && row.freeFloatDays > 0 && (
+                          <Box
+                            position="absolute"
+                            left="0"
+                            top="-2px"
+                            w={`${Math.min(
+                              Math.max(8, row.totalFloatDays * dayWidth),
+                              Math.max(4, row.freeFloatDays * dayWidth)
+                            )}px`}
+                            h="2px"
+                            bg="#10b981"
+                            opacity={0.9}
+                          />
+                        )}
+                      </Box>
+                    )}
+
                   {row.effectiveType === 'milestone' ? (
                     <Flex
                       position="absolute"

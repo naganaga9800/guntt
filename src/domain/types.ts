@@ -187,8 +187,12 @@ export interface CriticalInfo {
   ef: number;
   ls: number;
   lf: number;
-  slackDays: number;
+  slackDays: number; // Total Float 互換エイリアス
+  totalFloatDays: number;
+  freeFloatDays: number;
   isCritical: boolean;
+  constraintViolated?: boolean;
+  constraintMessage?: string;
 }
 
 export interface CriticalPathResult {
@@ -214,6 +218,10 @@ export interface ComputedTaskRow {
   workingDays: number; // working days excluding weekends/holidays/leaves
   isCritical: boolean;
   slackDays: number | null;
+  totalFloatDays: number | null;
+  freeFloatDays: number | null;
+  constraintViolated: boolean;
+  constraintMessage?: string;
   isAncestorOnly: boolean;
   // 予実差異
   startVarianceDays: number | null;
@@ -256,7 +264,9 @@ export type FixedWbsColumnKey =
   | 'progress'
   | 'variance'
   | 'actualStartDate'
-  | 'actualEndDate';
+  | 'actualEndDate'
+  | 'float'
+  | 'estimatedHours';
 
 export type WbsColumnKey = FixedWbsColumnKey | `cf:${string}`;
 

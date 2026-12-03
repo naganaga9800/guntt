@@ -1,15 +1,38 @@
-import type { CriticalInfo, CriticalPathResult, Dependency, ProjectSettings, Task } from './types';
-import { diffDaysISO, toDayIndex } from './dateUtils';
+import type {
+  CriticalInfo,
+  CriticalPathResult,
+  Dependency,
+  Member,
+  ProjectCalendar,
+  ProjectSettings,
+  Task,
+} from './types';
+import {
+  countWorkingDays,
+  fromDayIndex,
+  isNonWorkingDay,
+  toDayIndex,
+  type CalendarEvalContext,
+} from './dateUtils';
 import { computeRollups } from './wbs';
 
+export interface CriticalPathCalendarContext {
+  calendar?: ProjectCalendar;
+  members?: Member[];
+}
+
 /**
- * クリティカルパス法 (CPM) により全リーフタスクの ES/EF/LS/LF/スラックを算出する。
- * 計算量: O(V + E)
+ * 高度なクリティカルパス法 (CPM) エンジン（S4）:
+ * - プロジェクトカレンダー（稼働曜日・祝日・特別休業日/特別稼働日）およびメンバー個別休暇に準拠した営業日ベース計算
+ * - Total Float (TF) と Free Float (FF) の分離算出
+ * - タスク制約タイプ（ASAP / SNET / FNLT / MSO）の考慮と矛盾・違反検知
+ * 計算量: O(V + E + SpanDays)
  */
 export function calculateCriticalPath(
   tasks: Task[],
   dependencies: Dependency[],
-  _settings: ProjectSettings
+  settings: ProjectSettings,
+  calCtx?: CriticalPathCalendarContext
 ): CriticalPathResult {
   const taskInfo = new Map<string, CriticalInfo>();
   const criticalTaskIds = new Set<string>();
@@ -20,8 +43,9 @@ export function calculateCriticalPath(
   }
 
   const rollups = computeRollups(tasks);
+  const taskMap = new Map(tasks.map((t) => [t.id, t]));
 
-  // CPM 対象ノード: リーフタスク（および依存関係が直接接続されているサマリー以外のタスク）
+  // CPM 対象ノード: リーフタスク
   const leafIds = tasks
     .filter((t) => !rollups.get(t.id)?.hasChildren)
     .map((t) => t.id);
@@ -31,19 +55,88 @@ export function calculateCriticalPath(
   }
 
   const leafSet = new Set(leafIds);
-  let projectStartIdx = Infinity;
+  const workdays = calCtx?.calendar?.workdays ?? settings.workdays;
+  const useCalendarWorkdays =
+    (workdays.length > 0 && workdays.length < 7) ||
+    Boolean(calCtx?.calendar?.exceptions?.length) ||
+    Boolean(settings.skipHolidays && workdays.length < 7);
 
-  // 各ノードの期間（日数: 終了日 - 開始日 + 1、マイルストーンは 0）
-  const durationMap = new Map<string, number>();
-  const actualStartMap = new Map<string, number>();
+  let minDayIdx = Infinity;
+  let maxDayIdx = -Infinity;
 
   for (const id of leafIds) {
     const r = rollups.get(id)!;
+    const t = taskMap.get(id)!;
     const sIdx = toDayIndex(r.startDate);
     const eIdx = toDayIndex(r.endDate);
-    if (sIdx < projectStartIdx) projectStartIdx = sIdx;
-    actualStartMap.set(id, sIdx);
-    durationMap.set(id, r.effectiveType === 'milestone' ? 0 : Math.max(1, eIdx - sIdx + 1));
+    if (sIdx < minDayIdx) minDayIdx = sIdx;
+    if (eIdx > maxDayIdx) maxDayIdx = eIdx;
+    if (t.constraintDate) {
+      const cIdx = toDayIndex(t.constraintDate);
+      if (cIdx < minDayIdx) minDayIdx = cIdx;
+      if (cIdx > maxDayIdx) maxDayIdx = cIdx;
+    }
+  }
+
+  // プロジェクト共通の暦日 <-> 稼働日序数マッピングを構築
+  const spanOrigin = minDayIdx;
+  const spanEnd = maxDayIdx + 365;
+  const spanLen = Math.max(1, spanEnd - spanOrigin + 1);
+  // startToWorkday[offset]: その日以降で最初に来る稼働日の序数（0始まり）
+  // endToWorkday[offset]: その日終了時点までに含まれる稼働日の累計数（1始まり）
+  const startToWorkday = new Int32Array(spanLen);
+  const endToWorkday = new Int32Array(spanLen);
+
+  let cumWork = 0;
+  for (let i = 0; i < spanLen; i++) {
+    const iso = fromDayIndex(spanOrigin + i);
+    const isOff = useCalendarWorkdays
+      ? isNonWorkingDay(iso, settings, { calendar: calCtx?.calendar })
+      : false;
+    startToWorkday[i] = cumWork;
+    if (!isOff) {
+      cumWork++;
+    }
+    endToWorkday[i] = cumWork;
+  }
+
+  const dateIdxToStartUnit = (dayIdx: number): number => {
+    const offset = dayIdx - spanOrigin;
+    if (offset <= 0) return 0;
+    if (offset >= spanLen) return cumWork + (offset - spanLen + 1);
+    return startToWorkday[offset];
+  };
+
+  const dateIdxToEndUnit = (dayIdx: number): number => {
+    const offset = dayIdx - spanOrigin;
+    if (offset < 0) return 0;
+    if (offset >= spanLen) return cumWork + (offset - spanLen + 1);
+    return endToWorkday[offset];
+  };
+
+  // 各ノードの期間（稼働日数または暦日数、マイルストーンは 0）と現在開始位置
+  const durationMap = new Map<string, number>();
+  const actualStartUnitMap = new Map<string, number>();
+
+  for (const id of leafIds) {
+    const r = rollups.get(id)!;
+    const t = taskMap.get(id)!;
+    const sIdx = toDayIndex(r.startDate);
+    const eIdx = toDayIndex(r.endDate);
+    actualStartUnitMap.set(id, dateIdxToStartUnit(sIdx));
+
+    if (r.effectiveType === 'milestone') {
+      durationMap.set(id, 0);
+    } else if (useCalendarWorkdays) {
+      const evalCtx: CalendarEvalContext = {
+        calendar: calCtx?.calendar,
+        members: calCtx?.members,
+        assigneeIds: t.assigneeIds,
+      };
+      durationMap.set(id, Math.max(1, countWorkingDays(r.startDate, r.endDate, settings, evalCtx)));
+    } else {
+      durationMap.set(id, Math.max(1, eIdx - sIdx + 1));
+    }
   }
 
   // 有効エッジ（両端がリーフタスクの依存関係）
@@ -92,16 +185,19 @@ export function calculateCriticalPath(
     }
   }
 
-  // フォワードパス (ES / EF: プロジェクト開始日を 0 とした相対日数)
+  // フォワードパス (ES / EF)
   const esMap = new Map<string, number>();
   const efMap = new Map<string, number>();
+  const constraintViolations = new Map<string, string>();
 
   for (const id of topoOrder) {
+    const t = taskMap.get(id)!;
     const dur = durationMap.get(id) ?? 1;
     const inc = incoming.get(id) ?? [];
 
     // 先行タスクがないノードは現在スケジュール開始位置を尊重しつつ 0 以上
-    let es = inc.length === 0 ? Math.max(0, (actualStartMap.get(id) ?? projectStartIdx) - projectStartIdx) : 0;
+    let es = inc.length === 0 ? Math.max(0, actualStartUnitMap.get(id) ?? 0) : 0;
+    let depRequiredEs = -Infinity;
 
     for (const dep of inc) {
       const predES = esMap.get(dep.fromTaskId) ?? 0;
@@ -121,7 +217,25 @@ export function calculateCriticalPath(
           candidate = predES + dep.lagDays - dur;
           break;
       }
+      if (candidate > depRequiredEs) depRequiredEs = candidate;
       if (candidate > es) es = candidate;
+    }
+
+    // タスク制約 (SNET / MSO) の適用
+    const cType = t.constraintType ?? 'ASAP';
+    if (t.constraintDate) {
+      const cUnit = dateIdxToStartUnit(toDayIndex(t.constraintDate));
+      if (cType === 'SNET') {
+        if (cUnit > es) es = cUnit;
+      } else if (cType === 'MSO') {
+        if (depRequiredEs > cUnit) {
+          constraintViolations.set(
+            id,
+            `依存関係と固定開始制約 MSO (${t.constraintDate}) が矛盾しています`
+          );
+        }
+        es = cUnit;
+      }
     }
 
     esMap.set(id, es);
@@ -139,6 +253,7 @@ export function calculateCriticalPath(
 
   for (let i = topoOrder.length - 1; i >= 0; i--) {
     const id = topoOrder[i];
+    const t = taskMap.get(id)!;
     const dur = durationMap.get(id) ?? 1;
     const out = outgoing.get(id) ?? [];
 
@@ -165,20 +280,100 @@ export function calculateCriticalPath(
       if (candidateLF < lf) lf = candidateLF;
     }
 
+    // タスク制約 (FNLT / MSO) のバックワードパス適用
+    const cType = t.constraintType ?? 'ASAP';
+    if (t.constraintDate) {
+      if (cType === 'FNLT') {
+        const fnltEndUnit = dateIdxToEndUnit(toDayIndex(t.constraintDate));
+        if (fnltEndUnit < lf) lf = fnltEndUnit;
+        const ef = efMap.get(id) ?? 0;
+        if (ef > fnltEndUnit) {
+          constraintViolations.set(
+            id,
+            `期限制約 FNLT (${t.constraintDate}) を超過しています`
+          );
+        }
+      } else if (cType === 'MSO') {
+        const msoUnit = dateIdxToStartUnit(toDayIndex(t.constraintDate));
+        const msoEnd = msoUnit + dur;
+        if (msoEnd < lf) lf = msoEnd;
+      }
+    }
+
     lfMap.set(id, lf);
     lsMap.set(id, lf - dur);
   }
 
-  // スラックとクリティカル判定
+  // Total Float (TF)・Free Float (FF)・制約違反・クリティカル判定
   for (const id of leafIds) {
+    const t = taskMap.get(id)!;
+    const r = rollups.get(id)!;
     const es = esMap.get(id) ?? 0;
     const ef = efMap.get(id) ?? 0;
     const ls = lsMap.get(id) ?? 0;
     const lf = lfMap.get(id) ?? 0;
-    const slackDays = ls - es;
-    const isCritical = slackDays <= 0;
 
-    taskInfo.set(id, { es, ef, ls, lf, slackDays, isCritical });
+    const totalFloatDays = ls - es;
+    const out = outgoing.get(id) ?? [];
+
+    let freeFloatDays: number;
+    if (out.length === 0) {
+      freeFloatDays = Math.min(totalFloatDays, projectDurationDays - ef);
+    } else {
+      let minSuccGap = Infinity;
+      for (const dep of out) {
+        const succES = esMap.get(dep.toTaskId) ?? projectDurationDays;
+        const succEF = efMap.get(dep.toTaskId) ?? projectDurationDays;
+        let gap = projectDurationDays;
+        switch (dep.type) {
+          case 'FS':
+            gap = succES - dep.lagDays - ef;
+            break;
+          case 'SS':
+            gap = succES - dep.lagDays - es;
+            break;
+          case 'FF':
+            gap = succEF - dep.lagDays - ef;
+            break;
+          case 'SF':
+            gap = succEF - dep.lagDays - es;
+            break;
+        }
+        if (gap < minSuccGap) minSuccGap = gap;
+      }
+      freeFloatDays = Number.isFinite(minSuccGap)
+        ? Math.min(totalFloatDays, minSuccGap)
+        : totalFloatDays;
+    }
+
+    // 実スケジュール日程に対する制約チェック
+    let constraintMessage = constraintViolations.get(id);
+    const cType = t.constraintType ?? 'ASAP';
+    if (!constraintMessage && t.constraintDate) {
+      const cIdx = toDayIndex(t.constraintDate);
+      if (cType === 'SNET' && toDayIndex(r.startDate) < cIdx) {
+        constraintMessage = `開始制約 SNET (${t.constraintDate}) より前に設定されています`;
+      } else if (cType === 'FNLT' && toDayIndex(r.endDate) > cIdx) {
+        constraintMessage = `期限制約 FNLT (${t.constraintDate}) を超過しています`;
+      } else if (cType === 'MSO' && r.startDate !== t.constraintDate) {
+        constraintMessage = `固定開始制約 MSO (${t.constraintDate}) と開始日が一致しません`;
+      }
+    }
+
+    const isCritical = totalFloatDays <= 0;
+
+    taskInfo.set(id, {
+      es,
+      ef,
+      ls,
+      lf,
+      slackDays: totalFloatDays,
+      totalFloatDays,
+      freeFloatDays,
+      isCritical,
+      constraintViolated: Boolean(constraintMessage),
+      constraintMessage,
+    });
     if (isCritical) {
       criticalTaskIds.add(id);
     }
@@ -212,29 +407,10 @@ export function calculateCriticalPath(
     }
   }
 
-  // プロジェクト全体期間（実カレンダーベースで補完）
-  let minStart = Infinity;
-  let maxEnd = -Infinity;
-  for (const id of leafIds) {
-    const r = rollups.get(id)!;
-    minStart = Math.min(minStart, toDayIndex(r.startDate));
-    maxEnd = Math.max(maxEnd, toDayIndex(r.endDate));
-  }
-  const calendarSpan =
-    Number.isFinite(minStart) && Number.isFinite(maxEnd)
-      ? Math.max(0, maxEnd - minStart + 1)
-      : projectDurationDays;
-
-  // 実スケジュール上のスパンと比較し CPM 期間が 0 のときはカレンダー期間を利用
-  const finalDuration = Math.max(projectDurationDays, calendarSpan > 0 ? projectDurationDays : 0);
-
-  // 未使用 import 警告防止のため diffDaysISO を利用したプロジェクト期間補助は不要なので削除せず活用
-  void diffDaysISO;
-
   return {
     taskInfo,
     criticalTaskIds,
     criticalDependencyIds,
-    projectDurationDays: finalDuration,
+    projectDurationDays,
   };
 }

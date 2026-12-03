@@ -851,7 +851,9 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         patch.startDate !== undefined ||
         patch.endDate !== undefined ||
         patch.type !== undefined ||
-        patch.assigneeIds !== undefined;
+        patch.assigneeIds !== undefined ||
+        patch.constraintType !== undefined ||
+        patch.constraintDate !== undefined;
       if (triggerCascade && dateChanged && currentProject.settings.autoSchedule) {
         nextTasks = cascadeSchedule(nextTasks, dependencies, [taskId], currentProject.settings, {
           calendar: currentProject.calendar,

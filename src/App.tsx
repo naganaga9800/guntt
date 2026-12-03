@@ -85,8 +85,12 @@ export function App() {
   const rowHeight = density === 'compact' ? 30 : 38;
 
   const criticalResult = useMemo(
-    () => calculateCriticalPath(tasks, dependencies, settings),
-    [tasks, dependencies, settings]
+    () =>
+      calculateCriticalPath(tasks, dependencies, settings, {
+        calendar: currentProject?.calendar,
+        members: currentProject?.members,
+      }),
+    [tasks, dependencies, settings, currentProject?.calendar, currentProject?.members]
   );
 
   const violatedDependencyIds = useMemo(
