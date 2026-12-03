@@ -159,7 +159,7 @@ export function App() {
     [colorBy, currentProject]
   );
 
-  useKeyboardNavigation(visibleRows);
+  useKeyboardNavigation(displayRows);
 
   const handleWbsScroll = () => {
     const wbsEl = wbsScrollRef.current;

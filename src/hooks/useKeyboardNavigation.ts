@@ -1,9 +1,18 @@
 import { useEffect } from 'react';
-import type { ComputedTaskRow, WbsColumnKey } from '../domain/types';
+import type { ComputedTaskRow, DisplayRow, FixedWbsColumnKey, WbsColumnKey } from '../domain/types';
+import { copyTextToClipboard, parseTsvToTaskInputs, tasksToTsv } from '../domain/tsvIO';
 import { useProjectStore } from '../store/projectStore';
 import { useUiStore } from '../store/uiStore';
 
-const NAV_COLUMNS: WbsColumnKey[] = ['title', 'assignee', 'startDate', 'endDate', 'progress'];
+const BASE_NAV_COLUMNS: FixedWbsColumnKey[] = [
+  'title',
+  'assignee',
+  'startDate',
+  'endDate',
+  'actualStartDate',
+  'actualEndDate',
+  'progress',
+];
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -11,8 +20,25 @@ function isEditableElement(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 }
 
-export function useKeyboardNavigation(rows: ComputedTaskRow[]) {
+export function useKeyboardNavigation(displayRows: DisplayRow[]) {
   useEffect(() => {
+    const rows: ComputedTaskRow[] = displayRows.filter(
+      (r): r is ComputedTaskRow => r.rowKind !== 'group'
+    );
+
+    const getNavColumns = (): WbsColumnKey[] => {
+      const ui = useUiStore.getState();
+      const proj = useProjectStore.getState();
+      const fixedVisible = BASE_NAV_COLUMNS.filter(
+        (col) => col === 'title' || !ui.hiddenColumns.includes(col)
+      );
+      const cfCols: WbsColumnKey[] = (proj.currentProject?.customFieldDefs ?? [])
+        .filter((d) => d.visibleInTable)
+        .sort((a, b) => a.order - b.order)
+        .map((d) => `cf:${d.id}` as WbsColumnKey);
+      return [...fixedVisible, ...cfCols];
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       const ui = useUiStore.getState();
       const proj = useProjectStore.getState();
@@ -44,6 +70,30 @@ export function useKeyboardNavigation(rows: ComputedTaskRow[]) {
       if (isEditableElement(e.target)) return;
 
       const mod = e.ctrlKey || e.metaKey;
+
+      // Ctrl + C: 選択中タスクを TSV でクリップボードへコピー（テキスト選択がある場合はブラウザ既定優先）
+      if (mod && e.key.toLowerCase() === 'c') {
+        const textSelection = window.getSelection()?.toString() ?? '';
+        if (!textSelection && ui.selectedTaskIds.length > 0) {
+          e.preventDefault();
+          const selectedSet = new Set(ui.selectedTaskIds);
+          const selectedRows = rows.filter((r) => selectedSet.has(r.task.id));
+          if (selectedRows.length > 0) {
+            const tsv = tasksToTsv(selectedRows, proj.currentProject?.members ?? []);
+            void copyTextToClipboard(tsv).then((ok) => {
+              if (ok) {
+                ui.pushToast(
+                  `${selectedRows.length}件のタスクを TSV コピーしました（Excel 貼付可）`,
+                  'success'
+                );
+              } else {
+                ui.pushToast('クリップボードへのコピーに失敗しました', 'error');
+              }
+            });
+          }
+          return;
+        }
+      }
 
       // Undo / Redo
       if (mod && e.key.toLowerCase() === 'z') {
@@ -125,6 +175,7 @@ export function useKeyboardNavigation(rows: ComputedTaskRow[]) {
 
       if (rows.length === 0) return;
 
+      const navCols = getNavColumns();
       const curTaskId =
         ui.focusedCell?.taskId ?? ui.selectedTaskIds[0] ?? rows[0].task.id;
       const curRowIdx = Math.max(
@@ -132,7 +183,7 @@ export function useKeyboardNavigation(rows: ComputedTaskRow[]) {
         rows.findIndex((r) => r.task.id === curTaskId)
       );
       const curCol: WbsColumnKey = ui.focusedCell?.column ?? 'title';
-      const curColIdx = Math.max(0, NAV_COLUMNS.indexOf(curCol));
+      const curColIdx = Math.max(0, navCols.indexOf(curCol));
       const curRow = rows[curRowIdx];
 
       // Alt + ArrowRight / ArrowLeft: Indent / Outdent
@@ -175,13 +226,13 @@ export function useKeyboardNavigation(rows: ComputedTaskRow[]) {
       }
       if (e.key === 'ArrowRight' || (e.key === 'Tab' && !e.shiftKey)) {
         e.preventDefault();
-        const nextCol = NAV_COLUMNS[Math.min(NAV_COLUMNS.length - 1, curColIdx + 1)];
+        const nextCol = navCols[Math.min(navCols.length - 1, curColIdx + 1)];
         ui.setFocusedCell({ taskId: curRow.task.id, column: nextCol });
         return;
       }
       if (e.key === 'ArrowLeft' || (e.key === 'Tab' && e.shiftKey)) {
         e.preventDefault();
-        const prevCol = NAV_COLUMNS[Math.max(0, curColIdx - 1)];
+        const prevCol = navCols[Math.max(0, curColIdx - 1)];
         ui.setFocusedCell({ taskId: curRow.task.id, column: prevCol });
         return;
       }
@@ -197,13 +248,57 @@ export function useKeyboardNavigation(rows: ComputedTaskRow[]) {
           ui.setEditingCell({ taskId: curRow.task.id, column: 'startDate' });
         } else if (!isSummary && !isMilestone && curCol === 'endDate') {
           ui.setEditingCell({ taskId: curRow.task.id, column: 'endDate' });
+        } else if (!isSummary && curCol === 'actualStartDate') {
+          ui.setEditingCell({ taskId: curRow.task.id, column: 'actualStartDate' });
+        } else if (!isSummary && curCol === 'actualEndDate') {
+          ui.setEditingCell({ taskId: curRow.task.id, column: 'actualEndDate' });
         } else if (!isSummary && curCol === 'progress') {
           ui.setEditingCell({ taskId: curRow.task.id, column: 'progress' });
+        } else if (curCol.startsWith('cf:')) {
+          ui.setEditingCell({ taskId: curRow.task.id, column: curCol });
         }
       }
     };
 
+    const onPaste = (e: ClipboardEvent) => {
+      const ui = useUiStore.getState();
+      const proj = useProjectStore.getState();
+      if (ui.activeModal !== 'none') return;
+      if (isEditableElement(e.target) || isEditableElement(document.activeElement)) return;
+
+      const text = e.clipboardData?.getData('text/plain') ?? '';
+      if (!text.trim()) return;
+
+      const afterTaskId =
+        ui.focusedCell?.taskId ??
+        (ui.selectedTaskIds.length > 0
+          ? ui.selectedTaskIds[ui.selectedTaskIds.length - 1]
+          : null);
+      const inputs = parseTsvToTaskInputs(
+        text,
+        afterTaskId,
+        proj.currentProject?.members ?? []
+      );
+      if (inputs.length === 0) return;
+
+      e.preventDefault();
+      const created = proj.addTasksBatch(inputs);
+      if (created.length > 0) {
+        ui.setSelectedTaskIds(created.map((t) => t.id));
+        ui.setFocusedCell({ taskId: created[0].id, column: 'title' });
+        ui.pushToast(
+          `${created.length}件のタスクをクリップボードから貼り付けました`,
+          'success',
+          true
+        );
+      }
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [rows]);
+    window.addEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('paste', onPaste);
+    };
+  }, [displayRows]);
 }

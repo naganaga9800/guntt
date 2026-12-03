@@ -20,6 +20,7 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Columns3,
   Diamond,
   Flame,
   FolderKanban,
@@ -33,6 +34,7 @@ import type {
   CustomFieldDefinition,
   CustomFieldValue,
   DisplayRow,
+  FixedWbsColumnKey,
   Member,
   WbsColumnKey,
 } from '../../domain/types';
@@ -53,6 +55,32 @@ interface WbsTableProps {
 }
 
 type DropPosition = 'before' | 'inside' | 'after';
+type MoveDirection = 'down' | 'up';
+
+const TOGGLEABLE_COLUMNS: Array<{ key: FixedWbsColumnKey; label: string }> = [
+  { key: 'wbs', label: 'WBS番号' },
+  { key: 'assignee', label: '担当' },
+  { key: 'startDate', label: '開始日' },
+  { key: 'endDate', label: '終了日' },
+  { key: 'duration', label: '営業日' },
+  { key: 'variance', label: '予実差 (Δ)' },
+  { key: 'actualStartDate', label: '実績開始日' },
+  { key: 'actualEndDate', label: '実績終了日' },
+  { key: 'progress', label: '進捗 (%)' },
+];
+
+const DEFAULT_COL_WIDTHS: Record<string, number> = {
+  wbs: 44,
+  title: 180,
+  assignee: 80,
+  startDate: 74,
+  endDate: 74,
+  duration: 48,
+  variance: 52,
+  actualStartDate: 74,
+  actualEndDate: 74,
+  progress: 64,
+};
 
 export const WbsTable: React.FC<WbsTableProps> = ({
   rows,
@@ -67,6 +95,7 @@ export const WbsTable: React.FC<WbsTableProps> = ({
   const addTask = useProjectStore((s) => s.addTask);
   const updateTask = useProjectStore((s) => s.updateTask);
   const updateTaskCustomField = useProjectStore((s) => s.updateTaskCustomField);
+  const updateCustomFieldDef = useProjectStore((s) => s.updateCustomFieldDef);
   const toggleCollapse = useProjectStore((s) => s.toggleCollapse);
   const setAllCollapsed = useProjectStore((s) => s.setAllCollapsed);
   const moveTask = useProjectStore((s) => s.moveTask);
@@ -81,6 +110,10 @@ export const WbsTable: React.FC<WbsTableProps> = ({
   const openInspector = useUiStore((s) => s.openInspector);
   const showCriticalPath = useUiStore((s) => s.showCriticalPath);
   const groupBy = useUiStore((s) => s.groupBy);
+  const hiddenColumns = useUiStore((s) => s.hiddenColumns);
+  const toggleColumnVisibility = useUiStore((s) => s.toggleColumnVisibility);
+  const columnWidths = useUiStore((s) => s.columnWidths);
+  const setColumnWidth = useUiStore((s) => s.setColumnWidth);
   const pushToast = useUiStore((s) => s.pushToast);
 
   const headerScrollRef = useRef<HTMLDivElement>(null);
@@ -94,11 +127,14 @@ export const WbsTable: React.FC<WbsTableProps> = ({
 
   const members = currentProject?.members ?? [];
   const memberMap = new Map<string, Member>(members.map((m) => [m.id, m]));
-  const visibleCustomFields: CustomFieldDefinition[] = (
-    currentProject?.customFieldDefs ?? []
-  )
-    .filter((d) => d.visibleInTable)
-    .sort((a, b) => a.order - b.order);
+  const allCustomFields: CustomFieldDefinition[] = [
+    ...(currentProject?.customFieldDefs ?? []),
+  ].sort((a, b) => a.order - b.order);
+  const visibleCustomFields = allCustomFields.filter((d) => d.visibleInTable);
+
+  const isColVisible = (col: FixedWbsColumnKey) => !hiddenColumns.includes(col);
+  const getColWidth = (colKey: string, fallback = 96) =>
+    columnWidths[colKey] ?? DEFAULT_COL_WIDTHS[colKey] ?? fallback;
 
   const taskRows = rows.filter(
     (r): r is Exclude<DisplayRow, { rowKind: 'group' }> => r.rowKind !== 'group'
@@ -106,6 +142,45 @@ export const WbsTable: React.FC<WbsTableProps> = ({
   const orderedIds = taskRows.map((r) => r.task.id);
   const anyExpanded = taskRows.some((r) => r.hasChildren && !r.task.collapsed);
   const isGrouped = groupBy.kind !== 'wbs';
+
+  const finishEditAndMove = (
+    taskId: string,
+    column: WbsColumnKey,
+    direction?: MoveDirection
+  ) => {
+    setEditingCell(null);
+    if (!direction) return;
+    const idx = orderedIds.indexOf(taskId);
+    if (idx < 0) return;
+    const nextIdx =
+      direction === 'down'
+        ? Math.min(orderedIds.length - 1, idx + 1)
+        : Math.max(0, idx - 1);
+    const nextTaskId = orderedIds[nextIdx];
+    if (nextTaskId) {
+      setFocusedCell({ taskId: nextTaskId, column });
+      selectTask(nextTaskId, 'replace', orderedIds);
+    }
+  };
+
+  const handleStartColumnResize = (
+    e: React.PointerEvent,
+    colKey: string,
+    initialWidth: number
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const onMove = (ev: PointerEvent) => {
+      setColumnWidth(colKey, initialWidth + (ev.clientX - startX));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
 
   // 仮想スクロール範囲
   const overscan = 8;
@@ -183,100 +258,328 @@ export const WbsTable: React.FC<WbsTableProps> = ({
   return (
     <Flex direction="column" h="full" bg="bg" userSelect="none">
       {/* Sticky Column Header (52px to match Timeline 2-tier header) */}
-      <Box
-        ref={headerScrollRef}
+      <Flex
         h="52px"
         flexShrink={0}
-        overflow="hidden"
         borderBottomWidth="1px"
         borderColor="border"
         bg="bg.subtle"
       >
-        <Flex
-          h="full"
-          minW="full"
-          w="max-content"
-          align="center"
-          fontSize="11px"
-          fontWeight="semibold"
-          color="fg.muted"
-        >
-          {!compactMobileSplit && (
-            <Center w="6" flexShrink={0}>
-              <Tooltip content={anyExpanded ? 'すべて折りたたむ' : 'すべて展開'}>
+        <Box ref={headerScrollRef} flex="1" minW="0" h="full" overflow="hidden">
+          <Flex
+            h="full"
+            minW="full"
+            w="max-content"
+            align="center"
+            fontSize="11px"
+            fontWeight="semibold"
+            color="fg.muted"
+          >
+            {!compactMobileSplit && (
+              <Center w="6" flexShrink={0}>
+                <Tooltip content={anyExpanded ? 'すべて折りたたむ' : 'すべて展開'}>
+                  <IconButton
+                    size="xs"
+                    variant="ghost"
+                    minW="5"
+                    h="5"
+                    aria-label="折りたたみ切替"
+                    onClick={() => setAllCollapsed(anyExpanded)}
+                    icon={anyExpanded ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />}
+                  />
+                </Tooltip>
+              </Center>
+            )}
+            {!compactMobileSplit && isColVisible('wbs') && (
+              <Box
+                position="relative"
+                w={`${getColWidth('wbs')}px`}
+                flexShrink={0}
+                h="full"
+                display="flex"
+                alignItems="center"
+                justifyContent="center"
+                px="1"
+              >
+                WBS
+                <ColumnResizeHandle
+                  onPointerDown={(e) => handleStartColumnResize(e, 'wbs', getColWidth('wbs'))}
+                />
+              </Box>
+            )}
+            <Box
+              position="relative"
+              flex="1"
+              minW={compactMobileSplit ? '120px' : `${getColWidth('title')}px`}
+              h="full"
+              display="flex"
+              alignItems="center"
+              px="2"
+            >
+              <Text truncated>タスク名</Text>
+              {!compactMobileSplit && (
+                <ColumnResizeHandle
+                  onPointerDown={(e) => handleStartColumnResize(e, 'title', getColWidth('title'))}
+                />
+              )}
+            </Box>
+            {!compactMobileSplit && isColVisible('assignee') && (
+              <Box
+                position="relative"
+                w={`${getColWidth('assignee')}px`}
+                flexShrink={0}
+                h="full"
+                px="1.5"
+                display={{ base: 'none', sm: 'flex' }}
+                alignItems="center"
+              >
+                <Text truncated>担当</Text>
+                <ColumnResizeHandle
+                  onPointerDown={(e) =>
+                    handleStartColumnResize(e, 'assignee', getColWidth('assignee'))
+                  }
+                />
+              </Box>
+            )}
+            {!compactMobileSplit && isColVisible('startDate') && (
+              <Box
+                position="relative"
+                w={`${getColWidth('startDate')}px`}
+                flexShrink={0}
+                h="full"
+                px="1"
+                display={{ base: 'none', md: 'flex' }}
+                alignItems="center"
+                justifyContent="center"
+              >
+                開始
+                <ColumnResizeHandle
+                  onPointerDown={(e) =>
+                    handleStartColumnResize(e, 'startDate', getColWidth('startDate'))
+                  }
+                />
+              </Box>
+            )}
+            {!compactMobileSplit && isColVisible('endDate') && (
+              <Box
+                position="relative"
+                w={`${getColWidth('endDate')}px`}
+                flexShrink={0}
+                h="full"
+                px="1"
+                display={{ base: 'none', md: 'flex' }}
+                alignItems="center"
+                justifyContent="center"
+              >
+                終了
+                <ColumnResizeHandle
+                  onPointerDown={(e) =>
+                    handleStartColumnResize(e, 'endDate', getColWidth('endDate'))
+                  }
+                />
+              </Box>
+            )}
+            {!compactMobileSplit && isColVisible('duration') && (
+              <Box
+                position="relative"
+                w={`${getColWidth('duration')}px`}
+                flexShrink={0}
+                h="full"
+                px="1"
+                display={{ base: 'none', lg: 'flex' }}
+                alignItems="center"
+                justifyContent="flex-end"
+              >
+                営業日
+                <ColumnResizeHandle
+                  onPointerDown={(e) =>
+                    handleStartColumnResize(e, 'duration', getColWidth('duration'))
+                  }
+                />
+              </Box>
+            )}
+            {!compactMobileSplit && isColVisible('variance') && (
+              <Box
+                position="relative"
+                w={`${getColWidth('variance')}px`}
+                flexShrink={0}
+                h="full"
+                px="1"
+                display={{ base: 'none', xl: 'flex' }}
+                alignItems="center"
+                justifyContent="flex-end"
+              >
+                予実差
+                <ColumnResizeHandle
+                  onPointerDown={(e) =>
+                    handleStartColumnResize(e, 'variance', getColWidth('variance'))
+                  }
+                />
+              </Box>
+            )}
+            {!compactMobileSplit && isColVisible('actualStartDate') && (
+              <Box
+                position="relative"
+                w={`${getColWidth('actualStartDate')}px`}
+                flexShrink={0}
+                h="full"
+                px="1"
+                display={{ base: 'none', md: 'flex' }}
+                alignItems="center"
+                justifyContent="center"
+              >
+                実績開始
+                <ColumnResizeHandle
+                  onPointerDown={(e) =>
+                    handleStartColumnResize(
+                      e,
+                      'actualStartDate',
+                      getColWidth('actualStartDate')
+                    )
+                  }
+                />
+              </Box>
+            )}
+            {!compactMobileSplit && isColVisible('actualEndDate') && (
+              <Box
+                position="relative"
+                w={`${getColWidth('actualEndDate')}px`}
+                flexShrink={0}
+                h="full"
+                px="1"
+                display={{ base: 'none', md: 'flex' }}
+                alignItems="center"
+                justifyContent="center"
+              >
+                実績終了
+                <ColumnResizeHandle
+                  onPointerDown={(e) =>
+                    handleStartColumnResize(e, 'actualEndDate', getColWidth('actualEndDate'))
+                  }
+                />
+              </Box>
+            )}
+            {!compactMobileSplit && isColVisible('progress') && (
+              <Box
+                position="relative"
+                w={`${getColWidth('progress')}px`}
+                flexShrink={0}
+                h="full"
+                px="2"
+                display="flex"
+                alignItems="center"
+                justifyContent="flex-end"
+              >
+                進捗
+                <ColumnResizeHandle
+                  onPointerDown={(e) =>
+                    handleStartColumnResize(e, 'progress', getColWidth('progress'))
+                  }
+                />
+              </Box>
+            )}
+            {!compactMobileSplit &&
+              visibleCustomFields.map((def) => {
+                const cfColKey = `cf:${def.id}`;
+                const cfW = getColWidth(cfColKey, def.columnWidth ?? 96);
+                return (
+                  <Box
+                    key={def.id}
+                    position="relative"
+                    w={`${cfW}px`}
+                    flexShrink={0}
+                    h="full"
+                    px="1.5"
+                    display={{ base: 'none', md: 'flex' }}
+                    alignItems="center"
+                    borderLeftWidth="1px"
+                    borderColor="border.subtle"
+                    title={def.name}
+                  >
+                    <Text truncated>{def.name}</Text>
+                    <ColumnResizeHandle
+                      onPointerDown={(e) => handleStartColumnResize(e, cfColKey, cfW)}
+                    />
+                  </Box>
+                );
+              })}
+          </Flex>
+        </Box>
+
+        {/* Column Visibility Customization Button */}
+        {!compactMobileSplit && (
+          <Center
+            w="7"
+            flexShrink={0}
+            borderLeftWidth="1px"
+            borderColor="border.subtle"
+            display={{ base: 'none', sm: 'flex' }}
+          >
+            <Popover.Root>
+              <Popover.Trigger>
                 <IconButton
                   size="xs"
                   variant="ghost"
-                  minW="5"
-                  h="5"
-                  aria-label="折りたたみ切替"
-                  onClick={() => setAllCollapsed(anyExpanded)}
-                  icon={anyExpanded ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />}
+                  minW="6"
+                  h="6"
+                  aria-label="表示列をカスタマイズ"
+                  title="表示列をカスタマイズ"
+                  icon={<Columns3 size={13} />}
                 />
-              </Tooltip>
-            </Center>
-          )}
-          {!compactMobileSplit && (
-            <Box w="11" flexShrink={0} px="1" textAlign="center">
-              WBS
-            </Box>
-          )}
-          <Box
-            flex="1"
-            minW={compactMobileSplit ? '120px' : '160px'}
-            px="2"
-            truncated
-          >
-            タスク名
-          </Box>
-          {!compactMobileSplit && (
-            <Box w="20" flexShrink={0} px="1.5" display={{ base: 'none', sm: 'block' }}>
-              担当
-            </Box>
-          )}
-          {!compactMobileSplit && (
-            <Box w="74px" flexShrink={0} px="1" textAlign="center" display={{ base: 'none', md: 'block' }}>
-              開始
-            </Box>
-          )}
-          {!compactMobileSplit && (
-            <Box w="74px" flexShrink={0} px="1" textAlign="center" display={{ base: 'none', md: 'block' }}>
-              終了
-            </Box>
-          )}
-          {!compactMobileSplit && (
-            <Box w="12" flexShrink={0} px="1" textAlign="right" display={{ base: 'none', lg: 'block' }}>
-              営業日
-            </Box>
-          )}
-          {!compactMobileSplit && (
-            <Box w="12" flexShrink={0} px="1" textAlign="right" display={{ base: 'none', xl: 'block' }}>
-              予実差
-            </Box>
-          )}
-          {!compactMobileSplit && (
-            <Box w="16" flexShrink={0} px="2" textAlign="right">
-              進捗
-            </Box>
-          )}
-          {!compactMobileSplit &&
-            visibleCustomFields.map((def) => (
-              <Box
-                key={def.id}
-                w={`${def.columnWidth ?? 96}px`}
-                flexShrink={0}
-                px="1.5"
-                display={{ base: 'none', md: 'block' }}
-                borderLeftWidth="1px"
-                borderColor="border.subtle"
-                truncated
-                title={def.name}
-              >
-                {def.name}
-              </Box>
-            ))}
-        </Flex>
-      </Box>
+              </Popover.Trigger>
+              <Popover.Content w="220px" zIndex={60}>
+                <Popover.Body p="2.5">
+                  <Text fontSize="11px" fontWeight="semibold" color="fg.muted" mb="1.5">
+                    表示列のカスタマイズ
+                  </Text>
+                  <VStack gap="1" align="stretch">
+                    {TOGGLEABLE_COLUMNS.map((col) => (
+                      <Checkbox
+                        key={col.key}
+                        size="sm"
+                        checked={isColVisible(col.key)}
+                        onChange={() => toggleColumnVisibility(col.key)}
+                      >
+                        <Text fontSize="xs">{col.label}</Text>
+                      </Checkbox>
+                    ))}
+                  </VStack>
+                  {allCustomFields.length > 0 && (
+                    <VStack
+                      gap="1"
+                      align="stretch"
+                      mt="2"
+                      pt="2"
+                      borderTopWidth="1px"
+                      borderColor="border.subtle"
+                    >
+                      <Text fontSize="11px" fontWeight="semibold" color="fg.muted">
+                        カスタム項目列
+                      </Text>
+                      {allCustomFields.map((def) => (
+                        <Checkbox
+                          key={def.id}
+                          size="sm"
+                          checked={def.visibleInTable}
+                          onChange={() =>
+                            updateCustomFieldDef(def.id, {
+                              visibleInTable: !def.visibleInTable,
+                            })
+                          }
+                        >
+                          <Text fontSize="xs" truncated>
+                            {def.name}
+                          </Text>
+                        </Checkbox>
+                      ))}
+                    </VStack>
+                  )}
+                </Popover.Body>
+              </Popover.Content>
+            </Popover.Root>
+          </Center>
+        )}
+      </Flex>
 
       {/* Scrollable Body */}
       <Box
@@ -421,9 +724,9 @@ export const WbsTable: React.FC<WbsTableProps> = ({
               )}
 
               {/* WBS Number */}
-              {!compactMobileSplit && (
+              {!compactMobileSplit && isColVisible('wbs') && (
                 <Box
-                  w="11"
+                  w={`${getColWidth('wbs')}px`}
                   flexShrink={0}
                   px="1"
                   textAlign="center"
@@ -440,7 +743,7 @@ export const WbsTable: React.FC<WbsTableProps> = ({
               {/* Title Cell */}
               <Flex
                 flex="1"
-                minW={compactMobileSplit ? '120px' : '160px'}
+                minW={compactMobileSplit ? '120px' : `${getColWidth('title')}px`}
                 h="full"
                 align="center"
                 gap="1"
@@ -491,12 +794,12 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                 {isCellEditing('title') ? (
                   <InlineTextInput
                     initialValue={task.title}
-                    onCommit={(val) => {
+                    onCommit={(val, dir) => {
                       const trimmed = val.trim();
                       if (trimmed && trimmed !== task.title) {
                         updateTask(task.id, { title: trimmed });
                       }
-                      setEditingCell(null);
+                      finishEditAndMove(task.id, 'title', dir);
                     }}
                     onCancel={() => setEditingCell(null)}
                   />
@@ -575,9 +878,9 @@ export const WbsTable: React.FC<WbsTableProps> = ({
               </Flex>
 
               {/* Assignee Cell with Yamada UI Popover */}
-              {!compactMobileSplit && (
+              {!compactMobileSplit && isColVisible('assignee') && (
                 <Box
-                  w="20"
+                  w={`${getColWidth('assignee')}px`}
                   flexShrink={0}
                   h="full"
                   px="1.5"
@@ -717,9 +1020,9 @@ export const WbsTable: React.FC<WbsTableProps> = ({
               )}
 
               {/* Start Date Cell */}
-              {!compactMobileSplit && (
+              {!compactMobileSplit && isColVisible('startDate') && (
                 <Center
-                  w="74px"
+                  w={`${getColWidth('startDate')}px`}
                   flexShrink={0}
                   h="full"
                   px="1"
@@ -740,11 +1043,11 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                   {!isSummary && isCellEditing('startDate') ? (
                     <InlineDateInput
                       initialValue={row.startDate}
-                      onCommit={(val) => {
+                      onCommit={(val, dir) => {
                         if (val && val !== task.startDate) {
                           updateTask(task.id, { startDate: val });
                         }
-                        setEditingCell(null);
+                        finishEditAndMove(task.id, 'startDate', dir);
                       }}
                       onCancel={() => setEditingCell(null)}
                     />
@@ -755,9 +1058,9 @@ export const WbsTable: React.FC<WbsTableProps> = ({
               )}
 
               {/* End Date Cell */}
-              {!compactMobileSplit && (
+              {!compactMobileSplit && isColVisible('endDate') && (
                 <Center
-                  w="74px"
+                  w={`${getColWidth('endDate')}px`}
                   flexShrink={0}
                   h="full"
                   px="1"
@@ -786,11 +1089,11 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                   {!isSummary && !isMilestone && isCellEditing('endDate') ? (
                     <InlineDateInput
                       initialValue={row.endDate}
-                      onCommit={(val) => {
+                      onCommit={(val, dir) => {
                         if (val && val !== task.endDate) {
                           updateTask(task.id, { endDate: val });
                         }
-                        setEditingCell(null);
+                        finishEditAndMove(task.id, 'endDate', dir);
                       }}
                       onCancel={() => setEditingCell(null)}
                     />
@@ -801,9 +1104,9 @@ export const WbsTable: React.FC<WbsTableProps> = ({
               )}
 
               {/* Working Days Cell */}
-              {!compactMobileSplit && (
+              {!compactMobileSplit && isColVisible('duration') && (
                 <Box
-                  w="12"
+                  w={`${getColWidth('duration')}px`}
                   flexShrink={0}
                   px="1.5"
                   textAlign="right"
@@ -819,9 +1122,9 @@ export const WbsTable: React.FC<WbsTableProps> = ({
               )}
 
               {/* Variance Cell (予実差 Δ) */}
-              {!compactMobileSplit && (
+              {!compactMobileSplit && isColVisible('variance') && (
                 <Box
-                  w="12"
+                  w={`${getColWidth('variance')}px`}
                   flexShrink={0}
                   px="1"
                   textAlign="right"
@@ -847,10 +1150,92 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                 </Box>
               )}
 
+              {/* Actual Start Date Cell */}
+              {!compactMobileSplit && isColVisible('actualStartDate') && (
+                <Center
+                  w={`${getColWidth('actualStartDate')}px`}
+                  flexShrink={0}
+                  h="full"
+                  px="1"
+                  display={{ base: 'none', md: 'flex' }}
+                  fontFamily="mono"
+                  fontSize="11px"
+                  color={task.actualStartDate ? 'fg.emphasized' : 'fg.subtle'}
+                  cursor={isSummary ? 'default' : 'pointer'}
+                  boxShadow={
+                    isCellFocused('actualStartDate') ? 'inset 0 0 0 2px #6366f1' : undefined
+                  }
+                  rounded="sm"
+                  title={task.actualStartDate ?? '実績開始日（未設定）'}
+                  onClick={(e) => {
+                    handleRowClick(e, task.id, 'actualStartDate');
+                    if (!isSummary) {
+                      setEditingCell({ taskId: task.id, column: 'actualStartDate' });
+                    }
+                  }}
+                >
+                  {!isSummary && isCellEditing('actualStartDate') ? (
+                    <InlineDateInput
+                      initialValue={task.actualStartDate ?? ''}
+                      onCommit={(val, dir) => {
+                        updateTask(task.id, { actualStartDate: val || undefined });
+                        finishEditAndMove(task.id, 'actualStartDate', dir);
+                      }}
+                      onCancel={() => setEditingCell(null)}
+                    />
+                  ) : task.actualStartDate ? (
+                    formatShortDate(task.actualStartDate)
+                  ) : (
+                    '—'
+                  )}
+                </Center>
+              )}
+
+              {/* Actual End Date Cell */}
+              {!compactMobileSplit && isColVisible('actualEndDate') && (
+                <Center
+                  w={`${getColWidth('actualEndDate')}px`}
+                  flexShrink={0}
+                  h="full"
+                  px="1"
+                  display={{ base: 'none', md: 'flex' }}
+                  fontFamily="mono"
+                  fontSize="11px"
+                  color={task.actualEndDate ? 'fg.emphasized' : 'fg.subtle'}
+                  cursor={isSummary ? 'default' : 'pointer'}
+                  boxShadow={
+                    isCellFocused('actualEndDate') ? 'inset 0 0 0 2px #6366f1' : undefined
+                  }
+                  rounded="sm"
+                  title={task.actualEndDate ?? '実績終了日（未設定）'}
+                  onClick={(e) => {
+                    handleRowClick(e, task.id, 'actualEndDate');
+                    if (!isSummary) {
+                      setEditingCell({ taskId: task.id, column: 'actualEndDate' });
+                    }
+                  }}
+                >
+                  {!isSummary && isCellEditing('actualEndDate') ? (
+                    <InlineDateInput
+                      initialValue={task.actualEndDate ?? ''}
+                      onCommit={(val, dir) => {
+                        updateTask(task.id, { actualEndDate: val || undefined });
+                        finishEditAndMove(task.id, 'actualEndDate', dir);
+                      }}
+                      onCancel={() => setEditingCell(null)}
+                    />
+                  ) : task.actualEndDate ? (
+                    formatShortDate(task.actualEndDate)
+                  ) : (
+                    '—'
+                  )}
+                </Center>
+              )}
+
               {/* Progress Cell */}
-              {!compactMobileSplit && (
+              {!compactMobileSplit && isColVisible('progress') && (
                 <Flex
-                  w="16"
+                  w={`${getColWidth('progress')}px`}
                   flexShrink={0}
                   h="full"
                   px="2"
@@ -869,9 +1254,9 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                   {!isSummary && isCellEditing('progress') ? (
                     <InlineNumberInput
                       initialValue={row.progress}
-                      onCommit={(val) => {
+                      onCommit={(val, dir) => {
                         updateTask(task.id, { progress: val });
-                        setEditingCell(null);
+                        finishEditAndMove(task.id, 'progress', dir);
                       }}
                       onCancel={() => setEditingCell(null)}
                     />
@@ -907,16 +1292,21 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                       key={def.id}
                       def={def}
                       value={task.customFields?.[def.id]}
-                      width={def.columnWidth ?? 96}
+                      width={getColWidth(colKey, def.columnWidth ?? 96)}
                       isFocused={isCellFocused(colKey)}
                       isEditing={isCellEditing(colKey)}
                       onSelect={(e) => handleRowClick(e, task.id, colKey)}
                       onStartEdit={() => setEditingCell({ taskId: task.id, column: colKey })}
                       onChange={(nextVal) => updateTaskCustomField(task.id, def.id, nextVal)}
-                      onEndEdit={() => setEditingCell(null)}
+                      onEndEdit={(dir) => finishEditAndMove(task.id, colKey, dir)}
                     />
                   );
                 })}
+
+              {/* Spacer aligning with header column-toggle button */}
+              {!compactMobileSplit && (
+                <Box w="7" flexShrink={0} display={{ base: 'none', sm: 'block' }} />
+              )}
             </Flex>
           );
         })}
@@ -976,20 +1366,47 @@ export const WbsTable: React.FC<WbsTableProps> = ({
   );
 };
 
+/* --- Column Resize Handle --- */
+
+const ColumnResizeHandle: React.FC<{
+  onPointerDown: (e: React.PointerEvent) => void;
+}> = ({ onPointerDown }) => (
+  <Box
+    position="absolute"
+    right="-3px"
+    top="0"
+    bottom="0"
+    w="6px"
+    cursor="col-resize"
+    zIndex={10}
+    _hover={{ bg: 'indigo.400' }}
+    transition="background-color 0.15s"
+    title="ドラッグして列幅を調整"
+    onPointerDown={onPointerDown}
+  />
+);
+
 /* --- Inline Editor Helpers --- */
 
 const InlineTextInput: React.FC<{
   initialValue: string;
-  onCommit: (val: string) => void;
+  onCommit: (val: string, moveDir?: MoveDirection) => void;
   onCancel: () => void;
 }> = ({ initialValue, onCommit, onCancel }) => {
   const [val, setVal] = useState(initialValue);
   const inputRef = useRef<HTMLInputElement>(null);
+  const committedRef = useRef(false);
 
   useEffect(() => {
     inputRef.current?.focus();
     inputRef.current?.select();
   }, []);
+
+  const commitOnce = (moveDir?: MoveDirection) => {
+    if (committedRef.current) return;
+    committedRef.current = true;
+    onCommit(val, moveDir);
+  };
 
   return (
     <Input
@@ -1005,16 +1422,17 @@ const InlineTextInput: React.FC<{
       borderColor="indigo.500"
       value={val}
       onChange={(e) => setVal(e.target.value)}
-      onBlur={() => onCommit(val)}
+      onBlur={() => commitOnce()}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.nativeEvent.isComposing) return;
         if (e.key === 'Enter') {
           e.preventDefault();
-          onCommit(val);
+          commitOnce(e.shiftKey ? 'up' : 'down');
         } else if (e.key === 'Escape') {
           e.preventDefault();
+          committedRef.current = true;
           onCancel();
         }
       }}
@@ -1024,15 +1442,22 @@ const InlineTextInput: React.FC<{
 
 const InlineDateInput: React.FC<{
   initialValue: string;
-  onCommit: (val: string) => void;
+  onCommit: (val: string, moveDir?: MoveDirection) => void;
   onCancel: () => void;
 }> = ({ initialValue, onCommit, onCancel }) => {
   const [val, setVal] = useState(initialValue);
   const inputRef = useRef<HTMLInputElement>(null);
+  const committedRef = useRef(false);
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+
+  const commitOnce = (moveDir?: MoveDirection) => {
+    if (committedRef.current) return;
+    committedRef.current = true;
+    onCommit(val, moveDir);
+  };
 
   return (
     <Input
@@ -1047,16 +1472,17 @@ const InlineDateInput: React.FC<{
       borderColor="indigo.500"
       value={val}
       onChange={(e) => setVal(e.target.value)}
-      onBlur={() => onCommit(val)}
+      onBlur={() => commitOnce()}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === 'Enter') {
           e.preventDefault();
-          onCommit(val);
+          commitOnce(e.shiftKey ? 'up' : 'down');
         }
         if (e.key === 'Escape') {
           e.preventDefault();
+          committedRef.current = true;
           onCancel();
         }
       }}
@@ -1066,27 +1492,30 @@ const InlineDateInput: React.FC<{
 
 const InlineNumberInput: React.FC<{
   initialValue: number;
-  onCommit: (val: number) => void;
+  onCommit: (val: number, moveDir?: MoveDirection) => void;
   onCancel: () => void;
   min?: number;
   max?: number;
 }> = ({ initialValue, onCommit, onCancel, min = 0, max = 100 }) => {
   const [val, setVal] = useState(String(initialValue));
   const inputRef = useRef<HTMLInputElement>(null);
+  const committedRef = useRef(false);
 
   useEffect(() => {
     inputRef.current?.focus();
     inputRef.current?.select();
   }, []);
 
-  const submit = () => {
+  const submit = (moveDir?: MoveDirection) => {
+    if (committedRef.current) return;
+    committedRef.current = true;
     const num = Number(val);
     if (!Number.isFinite(num)) {
-      onCommit(initialValue);
+      onCommit(initialValue, moveDir);
       return;
     }
     const clamped = Math.max(min, Math.min(max, Math.round(num * 100) / 100));
-    onCommit(clamped);
+    onCommit(clamped, moveDir);
   };
 
   return (
@@ -1109,17 +1538,18 @@ const InlineNumberInput: React.FC<{
       max={max}
       value={val}
       onChange={(e) => setVal(e.target.value)}
-      onBlur={submit}
+      onBlur={() => submit()}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.nativeEvent.isComposing) return;
         if (e.key === 'Enter') {
           e.preventDefault();
-          submit();
+          submit(e.shiftKey ? 'up' : 'down');
         }
         if (e.key === 'Escape') {
           e.preventDefault();
+          committedRef.current = true;
           onCancel();
         }
       }}
@@ -1138,7 +1568,7 @@ const CustomFieldCell: React.FC<{
   onSelect: (e: React.MouseEvent) => void;
   onStartEdit: () => void;
   onChange: (nextValue: CustomFieldValue) => void;
-  onEndEdit: () => void;
+  onEndEdit: (dir?: MoveDirection) => void;
 }> = ({
   def,
   value,
@@ -1293,31 +1723,31 @@ const CustomFieldCell: React.FC<{
         def.type === 'date' ? (
           <InlineDateInput
             initialValue={typeof value === 'string' ? value : ''}
-            onCommit={(val) => {
+            onCommit={(val, dir) => {
               onChange(val || null);
-              onEndEdit();
+              onEndEdit(dir);
             }}
-            onCancel={onEndEdit}
+            onCancel={() => onEndEdit()}
           />
         ) : def.type === 'number' ? (
           <InlineNumberInput
             initialValue={typeof value === 'number' ? value : 0}
             min={-9999999}
             max={9999999}
-            onCommit={(val) => {
+            onCommit={(val, dir) => {
               onChange(val);
-              onEndEdit();
+              onEndEdit(dir);
             }}
-            onCancel={onEndEdit}
+            onCancel={() => onEndEdit()}
           />
         ) : (
           <InlineTextInput
             initialValue={typeof value === 'string' ? value : ''}
-            onCommit={(val) => {
+            onCommit={(val, dir) => {
               onChange(val.trim() || null);
-              onEndEdit();
+              onEndEdit(dir);
             }}
-            onCancel={onEndEdit}
+            onCancel={() => onEndEdit()}
           />
         )
       ) : (

@@ -23,6 +23,7 @@ import {
   formatCustomFieldValue,
   matchesCustomFilterRules,
 } from './customFields';
+import { parseTsvToTaskInputs, tasksToTsv } from './tsvIO';
 import { generateId, safeDeepClone } from './id';
 import {
   DEFAULT_PROJECT_SETTINGS,
@@ -637,5 +638,62 @@ describe('custom fields, compound filters, grouping & color-by (M5)', () => {
 
     const legend = buildColorLegend({ kind: 'customField', fieldId: 'cf_priority' }, project);
     expect(legend.map((l) => l.label)).toEqual(['高', '低', '未設定']);
+  });
+});
+
+describe('spreadsheet TSV copy & paste (M3)', () => {
+  const members: Member[] = [
+    { id: 'm1', name: '田中 太郎', color: '#4f46e5' },
+    { id: 'm2', name: '佐藤 花子', color: '#0891b2' },
+  ];
+
+  it('serializes tasks to TSV and parses multi-row TSV with header auto-skip', () => {
+    const tasks: Task[] = [
+      {
+        id: 't1',
+        projectId: 'p1',
+        parentId: null,
+        order: 0,
+        type: 'task',
+        title: '要件定義',
+        startDate: '2026-07-01',
+        endDate: '2026-07-03',
+        progress: 60,
+        assigneeIds: ['m1'],
+        notes: '初回レビュー',
+        collapsed: false,
+      },
+    ];
+    const cpm = calculateCriticalPath(tasks, [], DEFAULT_PROJECT_SETTINGS);
+    const rows = buildComputedRows(tasks, defaultFilter, cpm, DEFAULT_PROJECT_SETTINGS, '2026-07-02');
+    const tsv = tasksToTsv(rows, members);
+    expect(tsv).toBe('要件定義\t2026-07-01\t2026-07-03\t60%\t田中 太郎\t初回レビュー');
+
+    const withHeader = [
+      'タスク名\t開始日\t終了日\t進捗\t担当\tメモ',
+      tsv,
+      '単一行タスクのみ',
+      '結合テスト\t2026/7/6\t2026/7/8\t25%\t佐藤 花子',
+    ].join('\n');
+
+    const parsed = parseTsvToTaskInputs(withHeader, 'anchor-1', members);
+    expect(parsed).toHaveLength(3);
+    expect(parsed[0]).toMatchObject({
+      afterTaskId: 'anchor-1',
+      title: '要件定義',
+      startDate: '2026-07-01',
+      endDate: '2026-07-03',
+      progress: 60,
+      assigneeIds: ['m1'],
+      notes: '初回レビュー',
+    });
+    expect(parsed[1].title).toBe('単一行タスクのみ');
+    expect(parsed[2]).toMatchObject({
+      title: '結合テスト',
+      startDate: '2026-07-06',
+      endDate: '2026-07-08',
+      progress: 25,
+      assigneeIds: ['m2'],
+    });
   });
 });

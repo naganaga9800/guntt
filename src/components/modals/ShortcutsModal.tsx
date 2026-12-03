@@ -14,9 +14,10 @@ import { useUiStore } from '../../store/uiStore';
 
 const KEY_ITEMS = [
   { keys: ['↑', '↓', '←', '→'], desc: 'フォーカスセルを移動' },
-  { keys: ['Enter', 'F2'], desc: 'セルのインライン編集を開始' },
+  { keys: ['Enter', 'F2'], desc: 'インライン編集開始（確定時 Enter で下行へ移動）' },
   { keys: ['Tab', 'Shift+Tab'], desc: '右 / 左のセルへ移動' },
   { keys: ['Ctrl', 'Enter'], desc: '選択行の直下に新しいタスクを追加' },
+  { keys: ['Ctrl', 'C / V'], desc: '選択タスクを TSV コピー / Excel 等から一括貼付' },
   { keys: ['Alt', '→ / ←'], desc: 'タスクをインデント（子化） / アウトデント' },
   { keys: ['Space'], desc: '親タスクの折りたたみ / 展開を切替' },
   { keys: ['Ctrl', 'Z / Y'], desc: '元に戻す (Undo) / やり直す (Redo)' },
@@ -33,7 +34,8 @@ const MOUSE_ITEMS = [
   { action: 'バー左右の●から他タスクへドラッグ', desc: '依存関係矢印 (FS/SS/FF/SF) を視覚接続' },
   { action: '依存関係矢印をクリック', desc: '接続タイプ・ラグ日数の編集 / 削除' },
   { action: '左端のグリップをドラッグ', desc: '行の並び替え＆階層ネスト（上・中・下）' },
-  { action: 'バーをダブルクリック', desc: '右サイド詳細パネル（メモ・依存管理）を開く' },
+  { action: '列ヘッダー境界をドラッグ / 右端アイコン', desc: '列幅リサイズ＆表示列（実績日/カスタム列）切替' },
+  { action: 'バーをダブルクリック', desc: '右サイド詳細パネル（予実・カスタム項目・依存管理）を開く' },
   { action: 'Ctrl + マウスホイール', desc: '日 / 週 / 月 / 四半期のズームを切替' },
 ];
 
