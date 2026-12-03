@@ -72,46 +72,51 @@ flowchart TD
 
 ## 2. ディレクトリ構成とモジュール責務
 
-### 現行実装構成（`v0.2.2`）
+### 現行実装構成（`v0.3.0`）
 
 ```text
 src/
 ├── domain/                         # UI非依存のドメインロジック
-│   ├── types.ts                    # コア型定義・カラー定数・デフォルト設定
+│   ├── types.ts                    # コア型定義（Must全型＋Should予約型）・カラー定数・デフォルト設定
 │   ├── id.ts                       # 非HTTPS環境対応の安全なID生成・ディープクローン
-│   ├── dateUtils.ts                # YYYY-MM-DD 整数日インデックス演算・稼働日計算
+│   ├── normalize.ts                # 旧データ後方互換正規化（カレンダー・カスタム項目・保存ビュー）
+│   ├── dateUtils.ts                # YYYY-MM-DD 整数日インデックス演算・4段階優先順位稼働日計算
 │   ├── calendar.ts                 # 日本の国民の祝日計算（振替休日・国民の休日対応）
-│   ├── wbs.ts                      # 階層構築・WBS採番・親集計・フィルタ行生成
-│   ├── scheduler.ts                # 循環検出・カスケードスケジュール・制約違反検出
+│   ├── variance.ts                 # 計画ベースライン vs 実績/予定の差異（Δ日）・予実サマリー計算
+│   ├── progressLine.ts             # 任意基準日でのイナズマ線折れ点座標・進み/遅れ日数算出
+│   ├── customFields.ts             # カスタム項目複合フィルタ評価・グルーピング行生成・色分け凡例
+│   ├── tsvIO.ts                    # スプレッドシート互換 TSV コピー＆一括貼り付けパーサ
+│   ├── wbs.ts                      # 階層構築・WBS採番・親集計・フィルタ行生成・動的色解決
+│   ├── scheduler.ts                # 循環検出・カスケードスケジュール（ピン保護/個別休暇連動）・違反検出
 │   ├── criticalPath.ts             # CPM（ES/EF/LS/LF・スラック・クリティカル経路）
-│   ├── sampleData.ts               # 初回起動用サンプルプロジェクト生成
-│   └── domain.test.ts              # ドメイン単体テスト（11テスト）
+│   ├── sampleData.ts               # 初回起動用サンプルプロジェクト生成（予実・休暇・カスタム項目付）
+│   └── domain.test.ts              # ドメイン単体テスト（18テスト）
 ├── store/                          # 状態管理
-│   ├── projectStore.ts             # プロジェクト/タスク/依存CRUD・Undo/Redo・自動永続化
-│   └── uiStore.ts                  # 表示設定・ズーム・フィルタ・選択・トースト・localStorage永続化
+│   ├── projectStore.ts             # プロジェクト/タスク/依存/カレンダー/カスタム項目/保存ビューCRUD・Undo/Redo・自動永続化
+│   └── uiStore.ts                  # 表示設定・ズーム・フィルタ・グルーピング・色分け・列表示/幅・トースト・localStorage永続化
 ├── persistence/                    # 永続化・ファイル入出力
 │   ├── db.ts                       # Dexie.js IndexedDB スキーマ & トランザクションI/O
 │   ├── jsonIO.ts                   # schemaVersion付 JSON シリアライズ/デシリアライズ
-│   ├── csvIO.ts                    # RFC4180準拠 CSV パーサ & BOM付UTF-8出力
-│   ├── exportRenderer.ts           # 全域ベクターSVG生成 → SVG / 高解像度PNG / PDF印刷出力
+│   ├── csvIO.ts                    # RFC4180準拠 CSV パーサ & BOM付UTF-8出力（CF:カスタム項目対応）
+│   ├── exportRenderer.ts           # 全域ベクターSVG生成（イナズマ線対応）→ SVG / 高解像度PNG / PDF印刷出力
 │   └── io.test.ts                  # JSON / CSV 往復テスト（2テスト）
 ├── hooks/
-│   ├── useKeyboardNavigation.ts    # スプレッドシート級キーボードショートカット制御
+│   ├── useKeyboardNavigation.ts    # スプレッドシート級キーボード操作・TSVコピー＆ペースト制御
 │   └── useIsMobile.ts              # 768px 未満のモバイルブレークポイント判定
 ├── components/
 │   ├── layout/
 │   │   ├── TopBar.tsx              # プロジェクト切替・保存状態・Undo/Redo・基準線・テーマ切替
-│   │   ├── Toolbar.tsx             # 追加・一括操作・検索/フィルタと表示/スケジュール操作の分離ボタン・ズーム
-│   │   ├── StatusBar.tsx           # 進捗サマリー・期限超過・依存違反・CP期間表示（デスクトップ）
+│   │   ├── Toolbar.tsx             # 追加・一括操作・検索/複合フィルタ/保存ビューと表示/グルーピング/色分け/イナズマ線の分離UI
+│   │   ├── StatusBar.tsx           # 進捗サマリー・計画遵守率/遅延統計・依存違反・CP期間表示（デスクトップ）
 │   │   └── ToastContainer.tsx      # Undoアクション付きトースト通知
 │   ├── wbs/
-│   │   └── WbsTable.tsx            # 仮想スクロールWBSテーブル・インライン編集・行D&D・モバイル分割コンパクト表示
+│   │   └── WbsTable.tsx            # 仮想スクロールWBSテーブル・グループ行・カスタム動的列・列表示/幅調整・Enter連続編集
 │   ├── timeline/
-│   │   └── GanttTimeline.tsx       # 2段ヘッダー・縦横仮想化・バー操作・SVG依存線・タッチ誤操作防止
+│   │   └── GanttTimeline.tsx       # 2段ヘッダー・縦横仮想化・特別休業/休暇ハッチング・超過帯・イナズマ線・SVG依存線・カラー凡例
 │   ├── inspector/
-│   │   └── TaskInspectorDrawer.tsx # 右スライドイン詳細パネル（モバイルでは全画面シート表示）
+│   │   └── TaskInspectorDrawer.tsx # 右スライドイン詳細パネル（予実・ピン留め・カスタム項目・依存管理・モバイル全画面シート）
 │   └── modals/
-│       ├── ProjectSettingsModal.tsx# プロジェクト基本情報・稼働曜日・祝日・メンバー・基準線設定
+│       ├── ProjectSettingsModal.tsx# 4タブ設定（基本・予実 / カレンダー例外 / メンバー・個別休暇 / カスタム項目スキーマ）
 │       ├── ImportExportModal.tsx   # PNG/SVG/PDF/JSON/CSV 出力 & JSON/CSV 取込
 │       ├── NewProjectModal.tsx     # 新規プロジェクト作成（テンプレート選択付）
 │       └── ShortcutsModal.tsx      # ショートカット・操作ガイド一覧
@@ -120,13 +125,10 @@ src/
 └── index.css                       # ビューポート・カスタムスクロールバー・印刷補助スタイル
 ```
 
-### 今後の追加予定モジュール（設計ロードマップ対応）
+### 今後の追加予定モジュール（Should Have 拡張ロードマップ）
 
 | モジュールパス | 優先度 | 責務 |
 | :--- | :---: | :--- |
-| `src/domain/variance.ts` | 高 (M2) | 計画ベースライン vs 実績/予定の差異（Δ日）・オンタイム率・予実サマリー計算 |
-| `src/domain/progressLine.ts` | 高 (M4) | 任意基準日に対するイナズマ線折れ点座標・進み/遅れ日数算出 |
-| `src/domain/customFields.ts` | 高 (M5) | カスタム項目フィルタ評価・グルーピング行生成・動的色分け解決 |
 | `src/domain/workload.ts` | 中 (S1) | 担当者別・日次/週次の稼働キャパシティと割り当て負荷率計算 |
 | `src/persistence/excelIO.ts` | 中 (S2) | 動的 `import()` による `.xlsx` 列マッピング取込・書式付き Excel 工程表出力 |
 | `src/components/views/*` | 中 (S3) | `KanbanView` / `SummaryView` / `CalendarView` / `WorkloadPane` |
@@ -137,10 +139,10 @@ src/
 
 - **データ本体 (`projectStore`)**:
   - Zustand + Immer による不変状態更新。
-  - 最大 80 件の履歴スタックによる完全 Undo / Redo（一括シフト・削除・依存変更・設定変更を含む）。
+  - 最大 80 件の履歴スタックによる完全 Undo / Redo（一括シフト・削除・依存変更・設定変更・TSV一括貼付を含む）。
   - 変更から 250ms デバウンスして IndexedDB（`GunttAppDB`）へトランザクション保存。
 - **UI 状態 (`uiStore`)**:
-  - ズーム倍率、行密度、テーブル幅、表示トグル（基準線・イナズマ線・CP・依存線）、フィルタ・グルーピング・色分け設定を管理し、表示設定を `localStorage` (`guntt_ui_prefs_v1`) へ保存。
+  - ズーム倍率、行密度、テーブル幅、表示トグル（基準線・イナズマ線・CP・依存線）、フィルタ・グルーピング・色分け、表示列・列幅カスタマイズを管理し、表示設定を `localStorage` (`guntt_ui_prefs_v2`) へ保存。
   - ライト / ダーク切替は Yamada UI の `<UIProvider>` / `useColorMode()` で一元管理。
 
 ---
@@ -178,7 +180,7 @@ src/
 
 Vitest により純粋なドメインロジックおよび入出力パーサを自動検証します（`npm.cmd test`）。
 
-- **現行テスト（13 テスト）**:
-  - [src/domain/domain.test.ts](../src/domain/domain.test.ts): 日付往復・うるう年、日本の祝日・振替休日、営業日計算、WBS 親集計・フィルタ時親維持、循環依存検出、自動スケジュール連動、制約違反検知、クリティカルパス算出、非 HTTPS フォールバック ID 生成・ディープクローン（11 テスト）
+- **現行テスト（20 テスト）**:
+  - [src/domain/domain.test.ts](../src/domain/domain.test.ts): 日付往復・うるう年、日本の祝日・振替休日、営業日計算、WBS 親集計・フィルタ時親維持、循環依存検出、自動スケジュール連動、制約違反検知、クリティカルパス算出、非 HTTPS フォールバック ID 生成・ディープクローン、特別休業日/振替稼働日/メンバー個別休暇の 4 段階優先順位、ピン留め保護、予実差異・サマリー、イナズマ線進み/遅れ算出、カスタム項目複合 AND フィルタ・グルーピング・色分け凡例、TSV コピー＆ペースト（18 テスト）
   - [src/persistence/io.test.ts](../src/persistence/io.test.ts): JSON 往復復元、CSV による WBS 階層および先行タスク依存関係の往復復元（2 テスト）
-- **今後の追加テスト対象**: 特別休業日・振替稼働日・個別休暇の優先順位判定、予実差異算出、イナズマ線折れ点計算、カスタム項目フィルタ/グルーピング評価、負荷率算出。
+- **今後の追加テスト対象（Should Have）**: リソース負荷率算出、`.xlsx` 入出力パーサ、厳密 CPM フロート分離計算。
