@@ -47,6 +47,19 @@ export function parseProjectFromJson(raw: string): ProjectSnapshot {
       id: newId,
       name: typeof m.name === 'string' && m.name.trim() ? m.name.trim() : `メンバー${idx + 1}`,
       color: typeof m.color === 'string' ? m.color : '#4f46e5',
+      leaves: Array.isArray(m.leaves)
+        ? m.leaves
+            .filter((lv) => lv && isValidISODate(lv.startDate) && isValidISODate(lv.endDate))
+            .map((lv) => ({
+              id: generateId('lv'),
+              startDate: lv.startDate,
+              endDate: lv.endDate,
+              label: typeof lv.label === 'string' ? lv.label : '個別休暇',
+            }))
+        : [],
+      dailyCapacityHours:
+        typeof m.dailyCapacityHours === 'number' ? m.dailyCapacityHours : undefined,
+      role: typeof m.role === 'string' ? m.role : undefined,
     };
   });
 
@@ -61,7 +74,22 @@ export function parseProjectFromJson(raw: string): ProjectSnapshot {
       ...DEFAULT_PROJECT_SETTINGS,
       ...(data.project.settings ?? {}),
     },
+    calendar: data.project.calendar
+      ? {
+          workdays: Array.isArray(data.project.calendar.workdays)
+            ? data.project.calendar.workdays
+            : DEFAULT_PROJECT_SETTINGS.workdays,
+          skipJapaneseHolidays: Boolean(data.project.calendar.skipJapaneseHolidays),
+          exceptions: Array.isArray(data.project.calendar.exceptions)
+            ? data.project.calendar.exceptions.filter((ex) => ex && isValidISODate(ex.date))
+            : [],
+        }
+      : undefined,
     members,
+    customFieldDefs: Array.isArray(data.project.customFieldDefs)
+      ? data.project.customFieldDefs
+      : [],
+    savedViews: Array.isArray(data.project.savedViews) ? data.project.savedViews : [],
     createdAt: now,
     updatedAt: now,
   };
@@ -109,6 +137,19 @@ export function parseProjectFromJson(raw: string): ProjectSnapshot {
         rawTask.baselineEndDate && isValidISODate(rawTask.baselineEndDate)
           ? rawTask.baselineEndDate
           : undefined,
+      actualStartDate:
+        rawTask.actualStartDate && isValidISODate(rawTask.actualStartDate)
+          ? rawTask.actualStartDate
+          : undefined,
+      actualEndDate:
+        rawTask.actualEndDate && isValidISODate(rawTask.actualEndDate)
+          ? rawTask.actualEndDate
+          : undefined,
+      pinned: Boolean(rawTask.pinned),
+      customFields:
+        rawTask.customFields && typeof rawTask.customFields === 'object'
+          ? { ...rawTask.customFields }
+          : {},
     };
   });
 

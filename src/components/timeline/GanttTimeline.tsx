@@ -27,12 +27,14 @@ import {
   formatJapaneseWeekday,
   formatShortDate,
   fromDayIndex,
+  getDayCalendarMeta,
   getDayOfWeekFromIndex,
+  getTaskLeaveMembers,
   parseISOParts,
   todayISODate,
   toDayIndex,
+  type DayCalendarKind,
 } from '../../domain/dateUtils';
-import { getJapaneseHolidayName } from '../../domain/calendar';
 import { useProjectStore } from '../../store/projectStore';
 import { useUiStore } from '../../store/uiStore';
 
@@ -129,9 +131,11 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
   const todayIdx = toDayIndex(todayISO);
 
   const settings = currentProject?.settings;
+  const projectCalendar = currentProject?.calendar;
+  const projectMembers = currentProject?.members ?? [];
   const memberMap = useMemo(
-    () => new Map<string, Member>((currentProject?.members ?? []).map((m) => [m.id, m])),
-    [currentProject?.members]
+    () => new Map<string, Member>(projectMembers.map((m) => [m.id, m])),
+    [projectMembers]
   );
 
   // タイムライン全体範囲
@@ -214,6 +218,7 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
       isSunday?: boolean;
       isSaturday?: boolean;
       holidayName?: string;
+      calKind?: DayCalendarKind;
       isToday?: boolean;
     }> = [];
 
@@ -245,17 +250,21 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
 
         if (i >= visStartDayOffset && i <= visEndDayOffset) {
           const dow = getDayOfWeekFromIndex(idx);
-          const holidayName = settings?.skipHolidays ? getJapaneseHolidayName(iso) : undefined;
+          const meta = settings
+            ? getDayCalendarMeta(iso, settings, projectCalendar)
+            : { kind: 'workday' as DayCalendarKind, isNonWorking: false };
           bottomCells.push({
             key: iso,
             label: String(d),
-            subLabel: formatJapaneseWeekday(dow),
+            subLabel:
+              meta.kind === 'special_workday' ? '出' : formatJapaneseWeekday(dow),
             left: i * dayWidth,
             width: dayWidth,
-            isWeekend: dow === 0 || dow === 6,
+            isWeekend: meta.kind === 'weekend',
             isSunday: dow === 0,
             isSaturday: dow === 6,
-            holidayName,
+            holidayName: meta.label,
+            calKind: meta.kind,
             isToday: idx === todayIdx,
           });
         }
@@ -390,7 +399,7 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
     }
 
     return { topCells, bottomCells };
-  }, [zoomLevel, totalDays, startDayIdx, dayWidth, visStartDayOffset, visEndDayOffset, settings?.skipHolidays, todayIdx]);
+  }, [zoomLevel, totalDays, startDayIdx, dayWidth, visStartDayOffset, visEndDayOffset, settings, projectCalendar, todayIdx]);
 
   // バー座標マップ
   const barLayoutMap = useMemo(() => {
@@ -712,27 +721,43 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
               {headerTiers.bottomCells.map((cell) => {
                 const bgColor = cell.isToday
                   ? 'rgba(244, 63, 94, 0.14)'
-                  : cell.holidayName
+                  : cell.calKind === 'special_holiday'
                     ? isDark
-                      ? 'rgba(136, 19, 55, 0.35)'
-                      : 'rgba(255, 228, 230, 0.7)'
-                    : cell.isWeekend
+                      ? 'rgba(180, 83, 9, 0.35)'
+                      : 'rgba(254, 243, 199, 0.85)'
+                    : cell.calKind === 'special_workday'
                       ? isDark
-                        ? 'rgba(255, 255, 255, 0.04)'
-                        : 'rgba(15, 23, 42, 0.04)'
-                      : undefined;
+                        ? 'rgba(5, 150, 105, 0.28)'
+                        : 'rgba(209, 250, 229, 0.7)'
+                      : cell.calKind === 'holiday'
+                        ? isDark
+                          ? 'rgba(136, 19, 55, 0.35)'
+                          : 'rgba(255, 228, 230, 0.7)'
+                        : cell.isWeekend
+                          ? isDark
+                            ? 'rgba(255, 255, 255, 0.04)'
+                            : 'rgba(15, 23, 42, 0.04)'
+                          : undefined;
 
                 const textColor = cell.isToday
                   ? '#e11d48'
-                  : cell.holidayName || cell.isSunday
+                  : cell.calKind === 'special_holiday'
                     ? isDark
-                      ? '#fb7185'
-                      : '#e11d48'
-                    : cell.isSaturday
+                      ? '#fbbf24'
+                      : '#b45309'
+                    : cell.calKind === 'special_workday'
                       ? isDark
-                        ? '#38bdf8'
-                        : '#0284c7'
-                      : undefined;
+                        ? '#34d399'
+                        : '#047857'
+                      : cell.calKind === 'holiday' || cell.isSunday
+                        ? isDark
+                          ? '#fb7185'
+                          : '#e11d48'
+                        : cell.isSaturday
+                          ? isDark
+                            ? '#38bdf8'
+                            : '#0284c7'
+                          : undefined;
 
                 return (
                   <Flex
@@ -779,21 +804,31 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
                     const dayIdx = startDayIdx + offset;
                     const iso = fromDayIndex(dayIdx);
                     const dow = getDayOfWeekFromIndex(dayIdx);
-                    const isWeekend = dow === 0 || dow === 6;
-                    const isHol = Boolean(settings?.skipHolidays && getJapaneseHolidayName(iso));
+                    const meta = settings
+                      ? getDayCalendarMeta(iso, settings, projectCalendar)
+                      : { kind: 'workday' as DayCalendarKind, isNonWorking: false };
                     const showLine = zoomLevel === 'day' || dow === 1;
 
-                    if (!isWeekend && !isHol && !showLine) return null;
+                    if (meta.kind === 'workday' && !showLine) return null;
 
-                    const bgColor = isHol
-                      ? isDark
-                        ? 'rgba(136, 19, 55, 0.16)'
-                        : 'rgba(255, 228, 230, 0.45)'
-                      : isWeekend && settings?.showWeekends !== false
+                    const bgColor =
+                      meta.kind === 'special_holiday'
                         ? isDark
-                          ? 'rgba(255, 255, 255, 0.03)'
-                          : 'rgba(15, 23, 42, 0.035)'
-                        : undefined;
+                          ? 'rgba(180, 83, 9, 0.18)'
+                          : 'rgba(254, 243, 199, 0.55)'
+                        : meta.kind === 'special_workday'
+                          ? isDark
+                            ? 'rgba(5, 150, 105, 0.1)'
+                            : 'rgba(209, 250, 229, 0.3)'
+                          : meta.kind === 'holiday'
+                            ? isDark
+                              ? 'rgba(136, 19, 55, 0.16)'
+                              : 'rgba(255, 228, 230, 0.45)'
+                            : meta.kind === 'weekend' && settings?.showWeekends !== false
+                              ? isDark
+                                ? 'rgba(255, 255, 255, 0.03)'
+                                : 'rgba(15, 23, 42, 0.035)'
+                              : undefined;
 
                     return (
                       <Box
@@ -943,7 +978,7 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
                   const dPath = buildOrthogonalPath(x1, y1, x2, y2, rowHeight, dep.type);
                   const isSel = selectedDependencyId === dep.id;
                   const isCrit = showCriticalPath && criticalDependencyIds.has(dep.id);
-                  const isViolated = !settings?.autoSchedule && violatedDependencyIds.has(dep.id);
+                  const isViolated = violatedDependencyIds.has(dep.id);
 
                   const strokeColor = isSel
                     ? '#4f46e5'
@@ -1006,7 +1041,7 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
               if (!layout) return null;
 
               const { task } = row;
-              const baseColor = task.color || settings?.defaultTaskColor || '#4f46e5';
+              const baseColor = row.resolvedColor || task.color || settings?.defaultTaskColor || '#4f46e5';
               const isCrit = showCriticalPath && row.isCritical;
               const isSelected = selectedTaskIds.includes(task.id);
               const isLinkTarget =
@@ -1028,9 +1063,63 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
                       dayWidth
                   )
                 : 0;
+              const baselineRight = baselineLeft + baselineWidth;
+              const hasDelayOverrun =
+                hasBaseline &&
+                row.effectiveType === 'task' &&
+                row.endVarianceDays !== null &&
+                row.endVarianceDays > 0 &&
+                layout.right > baselineRight;
+
+              // メンバー個別休暇の行マーカー（日/週ビュー時のみ）
+              const leaveOverlays: Array<{ offset: number; tooltip: string }> = [];
+              if (
+                (zoomLevel === 'day' || zoomLevel === 'week') &&
+                !row.hasChildren &&
+                task.assigneeIds.length > 0 &&
+                settings?.respectMemberLeaves !== false
+              ) {
+                const taskStartOffset = Math.max(
+                  visStartDayOffset,
+                  toDayIndex(row.startDate) - startDayIdx - 2
+                );
+                const taskEndOffset = Math.min(
+                  visEndDayOffset,
+                  toDayIndex(row.endDate) - startDayIdx + 2
+                );
+                for (let off = taskStartOffset; off <= taskEndOffset; off++) {
+                  const iso = fromDayIndex(startDayIdx + off);
+                  const leaves = getTaskLeaveMembers(iso, task.assigneeIds, projectMembers);
+                  if (leaves.length > 0) {
+                    leaveOverlays.push({
+                      offset: off,
+                      tooltip: leaves.map((l) => `${l.member.name}: ${l.label}`).join(' / '),
+                    });
+                  }
+                }
+              }
 
               return (
                 <React.Fragment key={task.id}>
+                  {/* Member leave hatching markers on task row */}
+                  {leaveOverlays.map((ov) => (
+                    <Box
+                      key={`lv-${task.id}-${ov.offset}`}
+                      position="absolute"
+                      left={`${ov.offset * dayWidth}px`}
+                      top={`${layout.rowIdx * rowHeight}px`}
+                      w={`${dayWidth}px`}
+                      h={`${rowHeight}px`}
+                      zIndex={5}
+                      title={ov.tooltip}
+                      style={{
+                        backgroundImage: isDark
+                          ? 'repeating-linear-gradient(-45deg, rgba(251,191,36,0.22) 0 4px, transparent 4px 8px)'
+                          : 'repeating-linear-gradient(-45deg, rgba(245,158,11,0.22) 0 4px, transparent 4px 8px)',
+                      }}
+                    />
+                  ))}
+
                   {/* Baseline ghost bar */}
                   {hasBaseline && (
                     <Box
@@ -1038,13 +1127,30 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
                       left={`${baselineLeft}px`}
                       top={`${layout.cy + (rowHeight >= 36 ? 9 : 7)}px`}
                       w={`${baselineWidth}px`}
-                      h="6px"
+                      h="5px"
                       rounded="full"
                       bg="fg.subtle"
                       opacity={0.45}
                       pointerEvents="none"
                       zIndex={10}
-                      title={`基準線: ${task.baselineStartDate} 〜 ${task.baselineEndDate}`}
+                      title={`計画(基準線): ${task.baselineStartDate} 〜 ${task.baselineEndDate}`}
+                    />
+                  )}
+
+                  {/* Delay overrun highlight (計画超過帯) */}
+                  {hasDelayOverrun && (
+                    <Box
+                      position="absolute"
+                      left={`${Math.max(layout.left, baselineRight)}px`}
+                      top={`${layout.cy + (rowHeight >= 36 ? 9 : 7)}px`}
+                      w={`${Math.max(4, layout.right - Math.max(layout.left, baselineRight))}px`}
+                      h="5px"
+                      rounded="full"
+                      bg="#e11d48"
+                      opacity={0.85}
+                      pointerEvents="none"
+                      zIndex={11}
+                      title={`計画比 +${row.endVarianceDays}日遅延`}
                     />
                   )}
 

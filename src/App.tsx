@@ -39,6 +39,7 @@ export function App() {
 
   const density = useUiStore((s) => s.density);
   const filter = useUiStore((s) => s.filter);
+  const colorBy = useUiStore((s) => s.colorBy);
   const tableWidth = useUiStore((s) => s.tableWidth);
   const setTableWidth = useUiStore((s) => s.setTableWidth);
   const mobileView = useUiStore((s) => s.mobileView);
@@ -83,21 +84,54 @@ export function App() {
   );
 
   const violatedDependencyIds = useMemo(
-    () => findViolatedDependencyIds(tasks, dependencies, settings),
-    [tasks, dependencies, settings]
+    () =>
+      findViolatedDependencyIds(tasks, dependencies, settings, {
+        calendar: currentProject?.calendar,
+        members: currentProject?.members,
+      }),
+    [tasks, dependencies, settings, currentProject?.calendar, currentProject?.members]
   );
 
   const allRows = useMemo(
     () =>
       buildComputedRows(tasks, DEFAULT_FILTER, criticalResult, settings, today, {
         ignoreCollapse: true,
+        calendar: currentProject?.calendar,
+        members: currentProject?.members,
+        customFieldDefs: currentProject?.customFieldDefs,
+        colorBy,
       }),
-    [tasks, criticalResult, settings, today]
+    [
+      tasks,
+      criticalResult,
+      settings,
+      today,
+      currentProject?.calendar,
+      currentProject?.members,
+      currentProject?.customFieldDefs,
+      colorBy,
+    ]
   );
 
   const visibleRows = useMemo(
-    () => buildComputedRows(tasks, filter, criticalResult, settings, today),
-    [tasks, filter, criticalResult, settings, today]
+    () =>
+      buildComputedRows(tasks, filter, criticalResult, settings, today, {
+        calendar: currentProject?.calendar,
+        members: currentProject?.members,
+        customFieldDefs: currentProject?.customFieldDefs,
+        colorBy,
+      }),
+    [
+      tasks,
+      filter,
+      criticalResult,
+      settings,
+      today,
+      currentProject?.calendar,
+      currentProject?.members,
+      currentProject?.customFieldDefs,
+      colorBy,
+    ]
   );
 
   useKeyboardNavigation(visibleRows);

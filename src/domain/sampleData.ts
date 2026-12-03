@@ -11,19 +11,67 @@ export function createSampleProject(): ProjectSnapshot {
   const d = (offset: number) => addDaysISO(base, offset);
 
   const members: Member[] = [
-    { id: 'mem-1', name: '佐藤 PM', color: '#4f46e5' },
-    { id: 'mem-2', name: '鈴木 Design', color: '#db2777' },
-    { id: 'mem-3', name: '高橋 Front', color: '#0891b2' },
-    { id: 'mem-4', name: '田中 Back', color: '#059669' },
-    { id: 'mem-5', name: '伊藤 QA', color: '#d97706' },
+    { id: 'mem-1', name: '佐藤 PM', color: '#4f46e5', leaves: [] },
+    {
+      id: 'mem-2',
+      name: '鈴木 Design',
+      color: '#db2777',
+      leaves: [
+        { id: 'lv-sample-1', startDate: d(11), endDate: d(11), label: '有給休暇' },
+      ],
+    },
+    { id: 'mem-3', name: '高橋 Front', color: '#0891b2', leaves: [] },
+    { id: 'mem-4', name: '田中 Back', color: '#059669', leaves: [] },
+    { id: 'mem-5', name: '伊藤 QA', color: '#d97706', leaves: [] },
   ];
 
   const project: Project = {
     id: projectId,
     name: 'Webサービス 次世代リニューアル計画',
     description: 'デザイン刷新・パフォーマンス改善・新機能リリースのマスタースケジュール',
-    settings,
+    settings: {
+      ...settings,
+      baselineCapturedAt: now - 86_400_000 * 3,
+      baselineLabel: '初回承認計画',
+    },
+    calendar: {
+      workdays: [...settings.workdays],
+      skipJapaneseHolidays: settings.skipHolidays,
+      exceptions: [
+        { date: d(20), kind: 'holiday', label: '全社特別休業日' },
+      ],
+    },
     members,
+    customFieldDefs: [
+      {
+        id: 'cf-priority',
+        name: '優先度',
+        type: 'select',
+        visibleInTable: true,
+        columnWidth: 72,
+        order: 0,
+        options: [
+          { id: 'opt-high', label: '高', color: '#dc2626' },
+          { id: 'opt-mid', label: '中', color: '#d97706' },
+          { id: 'opt-low', label: '低', color: '#0891b2' },
+        ],
+      },
+      {
+        id: 'cf-category',
+        name: '領域',
+        type: 'select',
+        visibleInTable: false,
+        columnWidth: 80,
+        order: 1,
+        options: [
+          { id: 'opt-plan', label: '企画', color: '#4f46e5' },
+          { id: 'opt-design', label: 'デザイン', color: '#db2777' },
+          { id: 'opt-dev', label: '開発', color: '#059669' },
+          { id: 'opt-qa', label: 'QA', color: '#d97706' },
+        ],
+      },
+    ],
+    savedViews: [],
     createdAt: now,
     updatedAt: now,
   };
@@ -54,11 +102,16 @@ export function createSampleProject(): ProjectSnapshot {
       title: 'ユーザーヒアリング・課題整理',
       startDate: d(0),
       endDate: d(3),
+      baselineStartDate: d(0),
+      baselineEndDate: d(3),
+      actualStartDate: d(0),
+      actualEndDate: d(3),
       progress: 100,
       assigneeIds: ['mem-1', 'mem-2'],
       color: '#4f46e5',
       notes: '主要顧客5社へのインタビューとペインポイントの構造化。',
       collapsed: false,
+      customFields: { 'cf-priority': 'opt-high', 'cf-category': 'opt-plan' },
     },
     {
       id: 't-1-2',
@@ -69,11 +122,15 @@ export function createSampleProject(): ProjectSnapshot {
       title: '機能要件・非機能要件定義書作成',
       startDate: d(4),
       endDate: d(7),
+      baselineStartDate: d(4),
+      baselineEndDate: d(6),
+      actualStartDate: d(4),
       progress: 70,
       assigneeIds: ['mem-1', 'mem-4'],
       color: '#4f46e5',
       notes: 'SLA、セキュリティ要件、画面遷移の確定。',
       collapsed: false,
+      customFields: { 'cf-priority': 'opt-high', 'cf-category': 'opt-plan' },
     },
     {
       id: 't-m1',
@@ -293,5 +350,34 @@ export function createSampleProject(): ProjectSnapshot {
     { id: 'dep-12', projectId, fromTaskId: 't-4-2', toTaskId: 't-m2', type: 'FS', lagDays: 0 },
   ];
 
-  return { project, tasks, dependencies };
+  const finalTasks: Task[] = tasks.map((t) => {
+    const isDev = t.id.startsWith('t-3') || t.id === 't-2-3';
+    const isDesign = t.id.startsWith('t-2') && t.id !== 't-2-3';
+    const isQa = t.id.startsWith('t-4') || t.id === 't-m2';
+    const defaultCat = isDev
+      ? 'opt-dev'
+      : isDesign
+        ? 'opt-design'
+        : isQa
+          ? 'opt-qa'
+          : 'opt-plan';
+    const defaultPrio =
+      t.type === 'milestone' || t.id === 't-3-1' || t.id === 't-3-2'
+        ? 'opt-high'
+        : t.id === 't-4-2'
+          ? 'opt-low'
+          : 'opt-mid';
+
+    return {
+      ...t,
+      baselineStartDate: t.baselineStartDate ?? t.startDate,
+      baselineEndDate: t.baselineEndDate ?? t.endDate,
+      customFields: t.customFields ?? {
+        'cf-priority': defaultPrio,
+        'cf-category': defaultCat,
+      },
+    };
+  });
+
+  return { project, tasks: finalTasks, dependencies };
 }

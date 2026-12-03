@@ -3,6 +3,7 @@ import {
   Badge,
   Box,
   Button,
+  Checkbox,
   Drawer,
   Flex,
   Grid,
@@ -15,12 +16,13 @@ import {
   Textarea,
   VStack,
 } from '@yamada-ui/react';
-import { Copy, Diamond, Flame, Link2, Plus, Trash2, X } from 'lucide-react';
+import { Copy, Diamond, Flame, Link2, Pin, Plus, Trash2, X } from 'lucide-react';
 import {
   TASK_COLORS,
   type ComputedTaskRow,
   type DependencyType,
 } from '../../domain/types';
+import { formatVarianceDays } from '../../domain/variance';
 import { useProjectStore } from '../../store/projectStore';
 import { useUiStore } from '../../store/uiStore';
 
@@ -244,6 +246,94 @@ export const TaskInspectorDrawer: React.FC<TaskInspectorDrawerProps> = ({ allRow
                 </Text>
               )}
             </Flex>
+
+            {/* Plan vs Actual (予実管理 M2) & Pin (M1) */}
+            {!isSummary && (
+              <VStack
+                gap="2.5"
+                p="3"
+                rounded="lg"
+                bg="bg.subtle"
+                borderWidth="1px"
+                borderColor="border.subtle"
+                align="stretch"
+              >
+                <Flex align="center" justify="space-between">
+                  <Text fontSize="11px" fontWeight="semibold" color="fg.muted">
+                    予実管理（計画 vs 実績）
+                  </Text>
+                  {row.endVarianceDays !== null && (
+                    <Badge
+                      size="sm"
+                      variant="subtle"
+                      fontFamily="mono"
+                      colorScheme={
+                        row.endVarianceDays > 0
+                          ? 'rose'
+                          : row.endVarianceDays < 0
+                            ? 'emerald'
+                            : 'gray'
+                      }
+                    >
+                      終了差 {formatVarianceDays(row.endVarianceDays)}
+                    </Badge>
+                  )}
+                </Flex>
+
+                {task.baselineStartDate && task.baselineEndDate && (
+                  <Text fontSize="11px" color="fg.muted" fontFamily="mono">
+                    計画(基準線): {task.baselineStartDate} 〜 {task.baselineEndDate}
+                  </Text>
+                )}
+
+                <Grid templateColumns="repeat(2, 1fr)" gap="2">
+                  <Box>
+                    <Text fontSize="10px" color="fg.muted" mb="0.5">
+                      実績開始日
+                    </Text>
+                    <Input
+                      type="date"
+                      size="xs"
+                      bg="bg"
+                      value={task.actualStartDate ?? ''}
+                      onChange={(e) =>
+                        updateTask(task.id, {
+                          actualStartDate: e.target.value || undefined,
+                        })
+                      }
+                    />
+                  </Box>
+                  <Box>
+                    <Text fontSize="10px" color="fg.muted" mb="0.5">
+                      実績終了日
+                    </Text>
+                    <Input
+                      type="date"
+                      size="xs"
+                      bg="bg"
+                      value={task.actualEndDate ?? ''}
+                      onChange={(e) =>
+                        updateTask(task.id, {
+                          actualEndDate: e.target.value || undefined,
+                        })
+                      }
+                    />
+                  </Box>
+                </Grid>
+
+                <Checkbox
+                  size="sm"
+                  colorScheme="indigo"
+                  checked={Boolean(task.pinned)}
+                  onChange={(e) => updateTask(task.id, { pinned: e.target.checked })}
+                >
+                  <HStack gap="1">
+                    <Pin size={12} />
+                    <Text fontSize="11px">日程を固定（自動スケジュール連動で動かさない）</Text>
+                  </HStack>
+                </Checkbox>
+              </VStack>
+            )}
 
             {/* Progress */}
             <Box>

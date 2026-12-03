@@ -8,18 +8,114 @@ export type ZoomLevel = 'day' | 'week' | 'month' | 'quarter';
 
 export type Density = 'comfortable' | 'compact';
 
+export type ViewMode = 'gantt' | 'kanban' | 'summary' | 'calendar'; // Should Have 予約
+
+export type ScheduleConstraintType = 'ASAP' | 'SNET' | 'FNLT' | 'MSO'; // Should Have 予約
+
+export interface CalendarException {
+  date: ISODate;
+  kind: 'holiday' | 'workday'; // 特別休業日 / 特別稼働日
+  label: string;
+}
+
+export interface ProjectCalendar {
+  workdays: number[];
+  skipJapaneseHolidays: boolean;
+  exceptions: CalendarException[];
+}
+
+export interface MemberLeave {
+  id: string;
+  startDate: ISODate;
+  endDate: ISODate;
+  label?: string;
+}
+
 export interface Member {
   id: string;
   name: string;
   color: string;
+  leaves?: MemberLeave[];
+  dailyCapacityHours?: number; // Should Have 予約
+  role?: string; // Should Have 予約
+}
+
+export type CustomFieldType =
+  | 'text'
+  | 'number'
+  | 'select'
+  | 'multi_select'
+  | 'date'
+  | 'checkbox';
+
+export interface CustomFieldOption {
+  id: string;
+  label: string;
+  color: string;
+}
+
+export interface CustomFieldDefinition {
+  id: string;
+  name: string;
+  type: CustomFieldType;
+  options?: CustomFieldOption[];
+  unit?: string;
+  visibleInTable: boolean;
+  columnWidth?: number;
+  order: number;
+}
+
+export type CustomFieldValue = string | number | boolean | string[] | null;
+
+export type FilterOperator =
+  | 'equals'
+  | 'not_equals'
+  | 'contains'
+  | 'in'
+  | 'gte'
+  | 'lte'
+  | 'is_empty'
+  | 'is_not_empty';
+
+export interface CustomFilterRule {
+  id: string;
+  fieldId: string;
+  operator: FilterOperator;
+  value: CustomFieldValue;
+}
+
+export type GroupByOption =
+  | { kind: 'wbs' }
+  | { kind: 'assignee' }
+  | { kind: 'status' }
+  | { kind: 'customField'; fieldId: string };
+
+export type ColorByOption =
+  | { kind: 'task' }
+  | { kind: 'assignee' }
+  | { kind: 'variance' }
+  | { kind: 'customField'; fieldId: string };
+
+export interface SavedView {
+  id: string;
+  name: string;
+  viewMode: ViewMode;
+  groupBy: GroupByOption;
+  colorBy: ColorByOption;
+  customFilters: CustomFilterRule[];
+  showProgressLine: boolean;
+  showBaseline: boolean;
 }
 
 export interface ProjectSettings {
   workdays: number[]; // 0=Sun .. 6=Sat, default [1,2,3,4,5]
   skipHolidays: boolean;
   autoSchedule: boolean;
+  respectMemberLeaves?: boolean;
   defaultTaskColor: string;
   showWeekends: boolean;
+  baselineCapturedAt?: number;
+  baselineLabel?: string;
 }
 
 export interface Project {
@@ -27,9 +123,18 @@ export interface Project {
   name: string;
   description: string;
   settings: ProjectSettings;
+  calendar?: ProjectCalendar;
   members: Member[];
+  customFieldDefs?: CustomFieldDefinition[];
+  savedViews?: SavedView[];
   createdAt: number;
   updatedAt: number;
+}
+
+export interface TaskAllocation {
+  memberId: string;
+  plannedHours?: number;
+  allocationPercent?: number;
 }
 
 export interface Task {
@@ -46,8 +151,20 @@ export interface Task {
   color?: string;
   notes: string;
   collapsed: boolean;
+  // 予実管理
   baselineStartDate?: ISODate;
   baselineEndDate?: ISODate;
+  actualStartDate?: ISODate;
+  actualEndDate?: ISODate;
+  // カスタムスキーマ & 制御
+  customFields?: Record<string, CustomFieldValue>;
+  pinned?: boolean;
+  // Should Have 予約フィールド
+  constraintType?: ScheduleConstraintType;
+  constraintDate?: ISODate;
+  estimatedHours?: number;
+  actualHours?: number;
+  allocations?: TaskAllocation[];
 }
 
 export interface Dependency {
@@ -81,7 +198,10 @@ export interface CriticalPathResult {
   projectDurationDays: number;
 }
 
+export type ScheduleHealth = 'completed' | 'ahead' | 'on_track' | 'delayed' | 'overdue';
+
 export interface ComputedTaskRow {
+  rowKind?: 'task';
   task: Task;
   wbsNumber: string;
   depth: number;
@@ -91,11 +211,30 @@ export interface ComputedTaskRow {
   endDate: ISODate;
   progress: number;
   durationDays: number; // calendar days (inclusive, 0 for milestone)
-  workingDays: number; // working days excluding weekends/holidays
+  workingDays: number; // working days excluding weekends/holidays/leaves
   isCritical: boolean;
   slackDays: number | null;
-  isAncestorOnly: boolean; // true when shown only to preserve parent context in filter
+  isAncestorOnly: boolean;
+  // 予実差異
+  startVarianceDays: number | null;
+  endVarianceDays: number | null;
+  scheduleHealth: ScheduleHealth;
+  // 動的色分け解決済みカラー
+  resolvedColor: string;
 }
+
+export interface GroupHeaderRow {
+  rowKind: 'group';
+  groupKey: string;
+  label: string;
+  color?: string;
+  taskCount: number;
+  startDate: ISODate | null;
+  endDate: ISODate | null;
+  progress: number;
+}
+
+export type DisplayRow = ComputedTaskRow | GroupHeaderRow;
 
 export type StatusFilter = 'all' | 'not_started' | 'in_progress' | 'completed' | 'overdue';
 
@@ -104,16 +243,22 @@ export interface FilterState {
   assigneeId: string | 'all' | 'unassigned';
   status: StatusFilter;
   onlyCritical: boolean;
+  customFilters: CustomFilterRule[];
 }
 
-export type WbsColumnKey =
+export type FixedWbsColumnKey =
   | 'wbs'
   | 'title'
   | 'assignee'
   | 'startDate'
   | 'endDate'
   | 'duration'
-  | 'progress';
+  | 'progress'
+  | 'variance'
+  | 'actualStartDate'
+  | 'actualEndDate';
+
+export type WbsColumnKey = FixedWbsColumnKey | `cf:${string}`;
 
 export interface EditingCell {
   taskId: string;
@@ -150,6 +295,13 @@ export const DEFAULT_PROJECT_SETTINGS: ProjectSettings = {
   workdays: [1, 2, 3, 4, 5],
   skipHolidays: true,
   autoSchedule: true,
+  respectMemberLeaves: true,
   defaultTaskColor: '#4f46e5',
   showWeekends: true,
+};
+
+export const DEFAULT_PROJECT_CALENDAR: ProjectCalendar = {
+  workdays: [1, 2, 3, 4, 5],
+  skipJapaneseHolidays: true,
+  exceptions: [],
 };

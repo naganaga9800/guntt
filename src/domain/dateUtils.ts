@@ -1,8 +1,33 @@
-import type { ISODate, ProjectSettings } from './types';
-import { isJapaneseHoliday } from './calendar';
+import type {
+  CalendarException,
+  ISODate,
+  Member,
+  ProjectCalendar,
+  ProjectSettings,
+} from './types';
+import { getJapaneseHolidayName, isJapaneseHoliday } from './calendar';
 
 const MS_PER_DAY = 86_400_000;
 const ISO_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export interface CalendarEvalContext {
+  calendar?: ProjectCalendar;
+  members?: Member[];
+  assigneeIds?: string[];
+}
+
+export type DayCalendarKind =
+  | 'workday'
+  | 'special_workday'
+  | 'weekend'
+  | 'holiday'
+  | 'special_holiday';
+
+export interface DayCalendarMeta {
+  kind: DayCalendarKind;
+  isNonWorking: boolean;
+  label?: string;
+}
 
 export function isValidISODate(value: string): boolean {
   const m = ISO_REGEX.exec(value);
@@ -68,7 +93,6 @@ export function inclusiveDays(start: ISODate, end: ISODate): number {
 /** 曜日 (0=日 .. 6=土) */
 export function getDayOfWeek(iso: ISODate): number {
   const idx = toDayIndex(iso);
-  // 1970-01-01 は木曜日 (4)
   return (((idx + 4) % 7) + 7) % 7;
 }
 
@@ -76,7 +100,114 @@ export function getDayOfWeekFromIndex(dayIndex: number): number {
   return (((dayIndex + 4) % 7) + 7) % 7;
 }
 
-export function isNonWorkingDay(iso: ISODate, settings: ProjectSettings): boolean {
+/** メンバーが指定日に個別休暇かどうか */
+export function isMemberOnLeave(member: Member, iso: ISODate): boolean {
+  if (!member.leaves || member.leaves.length === 0) return false;
+  const idx = toDayIndex(iso);
+  return member.leaves.some(
+    (lv) => idx >= toDayIndex(lv.startDate) && idx <= toDayIndex(lv.endDate)
+  );
+}
+
+/** タスクの担当者のうち指定日に休暇中のメンバー名リストを返す */
+export function getTaskLeaveMembers(
+  iso: ISODate,
+  assigneeIds: string[],
+  members: Member[]
+): Array<{ member: Member; label: string }> {
+  if (assigneeIds.length === 0 || members.length === 0) return [];
+  const idx = toDayIndex(iso);
+  const result: Array<{ member: Member; label: string }> = [];
+  for (const id of assigneeIds) {
+    const member = members.find((m) => m.id === id);
+    if (!member || !member.leaves) continue;
+    const hit = member.leaves.find(
+      (lv) => idx >= toDayIndex(lv.startDate) && idx <= toDayIndex(lv.endDate)
+    );
+    if (hit) {
+      result.push({ member, label: hit.label || '個別休暇' });
+    }
+  }
+  return result;
+}
+
+function findCalendarException(
+  iso: ISODate,
+  calendar?: ProjectCalendar
+): CalendarException | undefined {
+  if (!calendar?.exceptions || calendar.exceptions.length === 0) return undefined;
+  return calendar.exceptions.find((ex) => ex.date === iso);
+}
+
+/**
+ * プロジェクトカレンダー視点での1日の種別（タイムライン背景描画用）
+ * 優先順位: プロジェクト例外(workday/holiday) > 日本の祝日 > 基本稼働曜日
+ */
+export function getDayCalendarMeta(
+  iso: ISODate,
+  settings: ProjectSettings,
+  calendar?: ProjectCalendar
+): DayCalendarMeta {
+  const ex = findCalendarException(iso, calendar);
+  if (ex) {
+    if (ex.kind === 'workday') {
+      return { kind: 'special_workday', isNonWorking: false, label: ex.label || '特別稼働日' };
+    }
+    return { kind: 'special_holiday', isNonWorking: true, label: ex.label || '特別休業日' };
+  }
+
+  const skipHolidays = calendar?.skipJapaneseHolidays ?? settings.skipHolidays;
+  if (skipHolidays) {
+    const holName = getJapaneseHolidayName(iso);
+    if (holName) {
+      return { kind: 'holiday', isNonWorking: true, label: holName };
+    }
+  }
+
+  const workdays = calendar?.workdays ?? settings.workdays;
+  const dow = getDayOfWeek(iso);
+  if (!workdays.includes(dow)) {
+    return { kind: 'weekend', isNonWorking: true };
+  }
+
+  return { kind: 'workday', isNonWorking: false };
+}
+
+/**
+ * 非稼働日判定（4段階優先順位）:
+ * 1. メンバー個別休暇（respectMemberLeaves ON & 全担当者が休暇）
+ * 2. プロジェクト例外カレンダー（special_workday / special_holiday）
+ * 3. 日本の祝日
+ * 4. 基本稼働曜日
+ */
+export function isNonWorkingDay(
+  iso: ISODate,
+  settings: ProjectSettings,
+  ctx?: CalendarEvalContext
+): boolean {
+  // 1. メンバー個別休暇（タスクに担当者がおり、全員が休暇中なら非稼働日）
+  if (
+    settings.respectMemberLeaves !== false &&
+    ctx?.members &&
+    ctx.assigneeIds &&
+    ctx.assigneeIds.length > 0
+  ) {
+    const assignedMembers = ctx.assigneeIds
+      .map((id) => ctx.members!.find((m) => m.id === id))
+      .filter((m): m is Member => Boolean(m));
+    if (
+      assignedMembers.length > 0 &&
+      assignedMembers.every((m) => isMemberOnLeave(m, iso))
+    ) {
+      return true;
+    }
+  }
+
+  // 2〜4. プロジェクトカレンダー判定
+  if (ctx?.calendar) {
+    return getDayCalendarMeta(iso, settings, ctx.calendar).isNonWorking;
+  }
+
   const dow = getDayOfWeek(iso);
   if (!settings.workdays.includes(dow)) return true;
   if (settings.skipHolidays && isJapaneseHoliday(iso)) return true;
@@ -86,14 +217,15 @@ export function isNonWorkingDay(iso: ISODate, settings: ProjectSettings): boolea
 export function countWorkingDays(
   start: ISODate,
   end: ISODate,
-  settings: ProjectSettings
+  settings: ProjectSettings,
+  ctx?: CalendarEvalContext
 ): number {
   const s = toDayIndex(start);
   const e = toDayIndex(end);
   if (e < s) return 0;
   let count = 0;
   for (let idx = s; idx <= e; idx++) {
-    if (!isNonWorkingDay(fromDayIndex(idx), settings)) {
+    if (!isNonWorkingDay(fromDayIndex(idx), settings, ctx)) {
       count++;
     }
   }
@@ -101,40 +233,48 @@ export function countWorkingDays(
 }
 
 /** 指定日以降で最も近い稼働日を返す */
-export function snapForwardToWorkday(iso: ISODate, settings: ProjectSettings): ISODate {
-  if (settings.workdays.length === 0) return iso;
+export function snapForwardToWorkday(
+  iso: ISODate,
+  settings: ProjectSettings,
+  ctx?: CalendarEvalContext
+): ISODate {
+  const workdays = ctx?.calendar?.workdays ?? settings.workdays;
+  if (workdays.length === 0) return iso;
   let idx = toDayIndex(iso);
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 60; i++) {
     const candidate = fromDayIndex(idx);
-    if (!isNonWorkingDay(candidate, settings)) return candidate;
+    if (!isNonWorkingDay(candidate, settings, ctx)) return candidate;
     idx++;
   }
   return iso;
 }
 
 /** 指定日以前で最も近い稼働日を返す */
-export function snapBackwardToWorkday(iso: ISODate, settings: ProjectSettings): ISODate {
-  if (settings.workdays.length === 0) return iso;
+export function snapBackwardToWorkday(
+  iso: ISODate,
+  settings: ProjectSettings,
+  ctx?: CalendarEvalContext
+): ISODate {
+  const workdays = ctx?.calendar?.workdays ?? settings.workdays;
+  if (workdays.length === 0) return iso;
   let idx = toDayIndex(iso);
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 60; i++) {
     const candidate = fromDayIndex(idx);
-    if (!isNonWorkingDay(candidate, settings)) return candidate;
+    if (!isNonWorkingDay(candidate, settings, ctx)) return candidate;
     idx--;
   }
   return iso;
 }
 
-/**
- * 稼働日ベースで日数を加算する。
- * offset = 0 のときはそのまま（ただし稼働日調整なし）、
- * offset > 0 のときは稼働日を offset 日分進める。
- */
+/** 稼働日ベースで日数を加算する */
 export function addWorkingDaysISO(
   iso: ISODate,
   offset: number,
-  settings: ProjectSettings
+  settings: ProjectSettings,
+  ctx?: CalendarEvalContext
 ): ISODate {
-  if (offset === 0 || settings.workdays.length === 0) return iso;
+  const workdays = ctx?.calendar?.workdays ?? settings.workdays;
+  if (offset === 0 || workdays.length === 0) return iso;
   const step = offset > 0 ? 1 : -1;
   let remaining = Math.abs(offset);
   let idx = toDayIndex(iso);
@@ -142,7 +282,7 @@ export function addWorkingDaysISO(
   while (remaining > 0 && guard < 3650) {
     idx += step;
     guard++;
-    if (!isNonWorkingDay(fromDayIndex(idx), settings)) {
+    if (!isNonWorkingDay(fromDayIndex(idx), settings, ctx)) {
       remaining--;
     }
   }
@@ -153,16 +293,17 @@ export function addWorkingDaysISO(
 export function endDateFromWorkingDuration(
   start: ISODate,
   workingDays: number,
-  settings: ProjectSettings
+  settings: ProjectSettings,
+  ctx?: CalendarEvalContext
 ): ISODate {
   if (workingDays <= 1) return start;
   let idx = toDayIndex(start);
-  let counted = isNonWorkingDay(start, settings) ? 0 : 1;
+  let counted = isNonWorkingDay(start, settings, ctx) ? 0 : 1;
   let guard = 0;
   while (counted < workingDays && guard < 3650) {
     idx++;
     guard++;
-    if (!isNonWorkingDay(fromDayIndex(idx), settings)) {
+    if (!isNonWorkingDay(fromDayIndex(idx), settings, ctx)) {
       counted++;
     }
   }

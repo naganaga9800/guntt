@@ -23,11 +23,13 @@ import {
   Flame,
   GripVertical,
   PanelRightOpen,
+  Pin,
   Plus,
   UserPlus,
 } from 'lucide-react';
 import type { ComputedTaskRow, Member, WbsColumnKey } from '../../domain/types';
 import { formatShortDate } from '../../domain/dateUtils';
+import { formatVarianceDays } from '../../domain/variance';
 import { useProjectStore } from '../../store/projectStore';
 import { useUiStore } from '../../store/uiStore';
 
@@ -204,6 +206,11 @@ export const WbsTable: React.FC<WbsTableProps> = ({
         {!compactMobileSplit && (
           <Box w="12" flexShrink={0} px="1" textAlign="right" display={{ base: 'none', lg: 'block' }}>
             営業日
+          </Box>
+        )}
+        {!compactMobileSplit && (
+          <Box w="12" flexShrink={0} px="1" textAlign="right" display={{ base: 'none', xl: 'block' }}>
+            予実差
           </Box>
         )}
         {!compactMobileSplit && (
@@ -403,6 +410,12 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                   >
                     {task.title}
                   </Text>
+                )}
+
+                {task.pinned && (
+                  <Box flexShrink={0} color="fg.muted" title="日程固定（自動連動対象外）">
+                    <Pin size={11} />
+                  </Box>
                 )}
 
                 {showCriticalPath && row.isCritical && (
@@ -702,6 +715,35 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                   onClick={(e) => handleRowClick(e, task.id, 'duration')}
                 >
                   {isMilestone ? '0日' : `${row.workingDays}日`}
+                </Box>
+              )}
+
+              {/* Variance Cell (予実差 Δ) */}
+              {!compactMobileSplit && (
+                <Box
+                  w="12"
+                  flexShrink={0}
+                  px="1"
+                  textAlign="right"
+                  fontFamily="mono"
+                  fontSize="11px"
+                  fontWeight={row.endVarianceDays && row.endVarianceDays !== 0 ? 'semibold' : 'normal'}
+                  color={
+                    row.endVarianceDays !== null && row.endVarianceDays > 0
+                      ? 'fg.error'
+                      : row.endVarianceDays !== null && row.endVarianceDays < 0
+                        ? 'fg.success'
+                        : 'fg.subtle'
+                  }
+                  display={{ base: 'none', xl: 'block' }}
+                  title={
+                    task.baselineEndDate
+                      ? `計画終了: ${task.baselineEndDate} / 差異: ${formatVarianceDays(row.endVarianceDays)}`
+                      : 'ベースライン未記録'
+                  }
+                  onClick={(e) => handleRowClick(e, task.id, 'variance')}
+                >
+                  {formatVarianceDays(row.endVarianceDays)}
                 </Box>
               )}
 

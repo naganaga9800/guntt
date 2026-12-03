@@ -1,8 +1,9 @@
 import React from 'react';
 import { Flex, HStack, Text } from '@yamada-ui/react';
-import { AlertTriangle, CheckCircle2, Flame, Layers, Link2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Flame, GitBranch, Layers, Link2 } from 'lucide-react';
 import type { ComputedTaskRow, CriticalPathResult } from '../../domain/types';
 import { todayISODate, toDayIndex } from '../../domain/dateUtils';
+import { computeProjectVarianceSummary } from '../../domain/variance';
 
 interface StatusBarProps {
   allRows: ComputedTaskRow[];
@@ -29,6 +30,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
     leafRows.length > 0
       ? Math.round(leafRows.reduce((acc, r) => acc + r.progress, 0) / leafRows.length)
       : 0;
+  const varianceSummary = computeProjectVarianceSummary(allRows);
 
   return (
     <Flex
@@ -60,6 +62,20 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           </Text>
         </HStack>
 
+        {varianceSummary.totalWithBaseline > 0 && (
+          <HStack gap="1" display={{ base: 'none', lg: 'flex' }}>
+            <GitBranch size={12} color="#6366f1" />
+            <Text>
+              計画遵守 {varianceSummary.onTimeRate}%
+              {varianceSummary.delayedCount > 0 && (
+                <Text as="span" color="fg.error" fontWeight="medium" ml="1">
+                  (遅延 {varianceSummary.delayedCount}件 / 最大+{varianceSummary.maxDelayDays}日)
+                </Text>
+              )}
+            </Text>
+          </HStack>
+        )}
+
         {overdueCount > 0 && (
           <HStack gap="1" color="fg.error" fontWeight="medium">
             <AlertTriangle size={12} />
@@ -70,10 +86,10 @@ export const StatusBar: React.FC<StatusBarProps> = ({
         <HStack gap="1" display={{ base: 'none', sm: 'flex' }}>
           <Link2 size={12} />
           <Text>
-            依存関係 {dependencyCount}
+            依存 {dependencyCount}
             {violatedCount > 0 && (
               <Text as="span" color="fg.warning" fontWeight="medium" ml="1">
-                (制約違反 {violatedCount})
+                (違反 {violatedCount})
               </Text>
             )}
           </Text>
@@ -84,12 +100,11 @@ export const StatusBar: React.FC<StatusBarProps> = ({
         <HStack gap="1" display={{ base: 'none', md: 'flex' }}>
           <Flame size={12} color="#f43f5e" />
           <Text>
-            クリティカルパス: {criticalResult.criticalTaskIds.size}タスク・
-            {criticalResult.projectDurationDays}日
+            CP: {criticalResult.criticalTaskIds.size}タスク・{criticalResult.projectDurationDays}日
           </Text>
         </HStack>
-        <Text display={{ base: 'none', lg: 'inline' }} color="fg.subtle">
-          Enter編集 / Ctrl+Enter追加 / Alt+←→階層 / Ctrl+ホイールズーム
+        <Text display={{ base: 'none', xl: 'inline' }} color="fg.subtle">
+          Enter編集 / Ctrl+Enter追加 / Alt+←→階層 / Ctrl+C,Vコピー貼付
         </Text>
       </HStack>
     </Flex>

@@ -29,11 +29,11 @@ export function serializeProjectToCsv(snapshot: ProjectSnapshot): string {
   const cpm = calculateCriticalPath(tasks, dependencies, project.settings);
   const rows = buildComputedRows(
     tasks,
-    { search: '', assigneeId: 'all', status: 'all', onlyCritical: false },
+    { search: '', assigneeId: 'all', status: 'all', onlyCritical: false, customFilters: [] },
     cpm,
     project.settings,
     todayISODate(),
-    { ignoreCollapse: true }
+    { ignoreCollapse: true, calendar: project.calendar, members: project.members }
   );
 
   // 後続タスクID -> 先行タスク表現リスト

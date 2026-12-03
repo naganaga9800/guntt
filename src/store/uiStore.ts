@@ -1,9 +1,15 @@
 import { create } from 'zustand';
 import type {
+  ColorByOption,
+  CustomFilterRule,
   Density,
   EditingCell,
   FilterState,
+  FixedWbsColumnKey,
   FocusedCell,
+  GroupByOption,
+  ISODate,
+  SavedView,
   ToastItem,
   ZoomLevel,
 } from '../domain/types';
@@ -19,13 +25,16 @@ interface UiPrefs {
   showDependencies: boolean;
   showTodayLine: boolean;
   showBaseline: boolean;
+  showProgressLine: boolean;
+  hiddenColumns: FixedWbsColumnKey[];
+  columnWidths: Record<string, number>;
 }
 
-const PREFS_KEY = 'guntt_ui_prefs_v1';
+const PREFS_KEY = 'guntt_ui_prefs_v2';
 
 function loadPrefs(): Partial<UiPrefs> {
   try {
-    const raw = localStorage.getItem(PREFS_KEY);
+    const raw = localStorage.getItem(PREFS_KEY) ?? localStorage.getItem('guntt_ui_prefs_v1');
     return raw ? (JSON.parse(raw) as Partial<UiPrefs>) : {};
   } catch {
     return {};
@@ -47,7 +56,11 @@ export const DEFAULT_FILTER: FilterState = {
   assigneeId: 'all',
   status: 'all',
   onlyCritical: false,
+  customFilters: [],
 };
+
+// 既定では予実差は表示、実績開始/終了日はオプション列として非表示スタート
+const DEFAULT_HIDDEN_COLUMNS: FixedWbsColumnKey[] = ['actualStartDate', 'actualEndDate'];
 
 interface UiState {
   zoomLevel: ZoomLevel;
@@ -58,6 +71,12 @@ interface UiState {
   showDependencies: boolean;
   showTodayLine: boolean;
   showBaseline: boolean;
+  showProgressLine: boolean;
+  progressLineDate: ISODate | null; // null は「今日」
+  groupBy: GroupByOption;
+  colorBy: ColorByOption;
+  hiddenColumns: FixedWbsColumnKey[];
+  columnWidths: Record<string, number>;
 
   filter: FilterState;
   selectedTaskIds: string[];
@@ -78,8 +97,18 @@ interface UiState {
   toggleDependencies: () => void;
   toggleTodayLine: () => void;
   toggleBaseline: () => void;
+  toggleProgressLine: () => void;
+  setProgressLineDate: (date: ISODate | null) => void;
+  setGroupBy: (groupBy: GroupByOption) => void;
+  setColorBy: (colorBy: ColorByOption) => void;
+  toggleColumnVisibility: (col: FixedWbsColumnKey) => void;
+  setColumnWidth: (colKey: string, width: number) => void;
+  applySavedView: (view: SavedView) => void;
 
   setFilter: (patch: Partial<FilterState>) => void;
+  addCustomFilterRule: (rule: CustomFilterRule) => void;
+  updateCustomFilterRule: (ruleId: string, patch: Partial<CustomFilterRule>) => void;
+  removeCustomFilterRule: (ruleId: string) => void;
   resetFilter: () => void;
 
   selectTask: (taskId: string, mode?: 'replace' | 'toggle' | 'range', orderedIds?: string[]) => void;
@@ -107,20 +136,29 @@ function persistCurrentPrefs(state: UiState) {
     showDependencies: state.showDependencies,
     showTodayLine: state.showTodayLine,
     showBaseline: state.showBaseline,
+    showProgressLine: state.showProgressLine,
+    hiddenColumns: state.hiddenColumns,
+    columnWidths: state.columnWidths,
   });
 }
 
 export const useUiStore = create<UiState>((set, get) => ({
   zoomLevel: initialPrefs.zoomLevel ?? 'day',
   density: initialPrefs.density ?? 'comfortable',
-  tableWidth: initialPrefs.tableWidth ?? 540,
+  tableWidth: initialPrefs.tableWidth ?? 580,
   mobileView: 'split',
   showCriticalPath: initialPrefs.showCriticalPath ?? false,
   showDependencies: initialPrefs.showDependencies ?? true,
   showTodayLine: initialPrefs.showTodayLine ?? true,
-  showBaseline: initialPrefs.showBaseline ?? false,
+  showBaseline: initialPrefs.showBaseline ?? true,
+  showProgressLine: initialPrefs.showProgressLine ?? false,
+  progressLineDate: null,
+  groupBy: { kind: 'wbs' },
+  colorBy: { kind: 'task' },
+  hiddenColumns: initialPrefs.hiddenColumns ?? DEFAULT_HIDDEN_COLUMNS,
+  columnWidths: initialPrefs.columnWidths ?? {},
 
-  filter: { ...DEFAULT_FILTER },
+  filter: { ...DEFAULT_FILTER, customFilters: [] },
   selectedTaskIds: [],
   focusedCell: null,
   editingCell: null,
@@ -154,7 +192,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
 
   setTableWidth: (width) => {
-    const clamped = Math.max(240, Math.min(920, Math.round(width)));
+    const clamped = Math.max(240, Math.min(980, Math.round(width)));
     set({ tableWidth: clamped });
     persistCurrentPrefs(get());
   },
@@ -181,12 +219,83 @@ export const useUiStore = create<UiState>((set, get) => ({
     persistCurrentPrefs(get());
   },
 
+  toggleProgressLine: () => {
+    set((s) => ({ showProgressLine: !s.showProgressLine }));
+    persistCurrentPrefs(get());
+  },
+
+  setProgressLineDate: (progressLineDate) => set({ progressLineDate }),
+
+  setGroupBy: (groupBy) => set({ groupBy }),
+
+  setColorBy: (colorBy) => set({ colorBy }),
+
+  toggleColumnVisibility: (col) => {
+    set((s) => {
+      const exists = s.hiddenColumns.includes(col);
+      return {
+        hiddenColumns: exists
+          ? s.hiddenColumns.filter((c) => c !== col)
+          : [...s.hiddenColumns, col],
+      };
+    });
+    persistCurrentPrefs(get());
+  },
+
+  setColumnWidth: (colKey, width) => {
+    const clamped = Math.max(48, Math.min(420, Math.round(width)));
+    set((s) => ({
+      columnWidths: { ...s.columnWidths, [colKey]: clamped },
+    }));
+    persistCurrentPrefs(get());
+  },
+
+  applySavedView: (view) => {
+    set((s) => ({
+      groupBy: view.groupBy,
+      colorBy: view.colorBy,
+      showProgressLine: view.showProgressLine,
+      showBaseline: view.showBaseline,
+      filter: {
+        ...s.filter,
+        customFilters: view.customFilters.map((r) => ({ ...r })),
+      },
+    }));
+    persistCurrentPrefs(get());
+  },
+
   setFilter: (patch) =>
     set((s) => ({
       filter: { ...s.filter, ...patch },
     })),
 
-  resetFilter: () => set({ filter: { ...DEFAULT_FILTER } }),
+  addCustomFilterRule: (rule) =>
+    set((s) => ({
+      filter: {
+        ...s.filter,
+        customFilters: [...s.filter.customFilters, rule],
+      },
+    })),
+
+  updateCustomFilterRule: (ruleId, patch) =>
+    set((s) => ({
+      filter: {
+        ...s.filter,
+        customFilters: s.filter.customFilters.map((r) =>
+          r.id === ruleId ? { ...r, ...patch } : r
+        ),
+      },
+    })),
+
+  removeCustomFilterRule: (ruleId) =>
+    set((s) => ({
+      filter: {
+        ...s.filter,
+        customFilters: s.filter.customFilters.filter((r) => r.id !== ruleId),
+      },
+    })),
+
+  resetFilter: () => set({ filter: { ...DEFAULT_FILTER, customFilters: [] } }),
 
   selectTask: (taskId, mode = 'replace', orderedIds) => {
     const cur = get().selectedTaskIds;

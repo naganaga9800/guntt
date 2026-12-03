@@ -1,13 +1,18 @@
 import type {
+  ColorByOption,
   ComputedTaskRow,
   CriticalPathResult,
+  CustomFieldDefinition,
   FilterState,
   ISODate,
+  Member,
+  ProjectCalendar,
   ProjectSettings,
   Task,
   TaskType,
 } from './types';
 import { countWorkingDays, inclusiveDays, toDayIndex } from './dateUtils';
+import { computeTaskVariance } from './variance';
 
 export interface RollupValue {
   hasChildren: boolean;
@@ -15,6 +20,15 @@ export interface RollupValue {
   endDate: ISODate;
   progress: number;
   effectiveType: TaskType;
+}
+
+export interface BuildRowsOptions {
+  ignoreCollapse?: boolean;
+  calendar?: ProjectCalendar;
+  members?: Member[];
+  customFieldDefs?: CustomFieldDefinition[];
+  colorBy?: ColorByOption;
+  customFilterMatcher?: (task: Task) => boolean;
 }
 
 /** 親IDごとにソート済み子タスク配列のマップを構築 */
@@ -108,7 +122,10 @@ export function computeRollups(tasks: Task[]): Map<string, RollupValue> {
         maxEnd = childVal.endDate;
       }
 
-      const weight = childVal.effectiveType === 'milestone' ? 1 : inclusiveDays(childVal.startDate, childVal.endDate);
+      const weight =
+        childVal.effectiveType === 'milestone'
+          ? 1
+          : inclusiveDays(childVal.startDate, childVal.endDate);
       weightedProgressSum += childVal.progress * weight;
       totalWeight += weight;
     }
@@ -138,7 +155,8 @@ export function isFilterActive(filter: FilterState): boolean {
     filter.search.trim().length > 0 ||
     filter.assigneeId !== 'all' ||
     filter.status !== 'all' ||
-    filter.onlyCritical
+    filter.onlyCritical ||
+    (Array.isArray(filter.customFilters) && filter.customFilters.length > 0)
   );
 }
 
@@ -147,7 +165,8 @@ function matchesFilter(
   rollup: RollupValue,
   isCritical: boolean,
   filter: FilterState,
-  today: ISODate
+  today: ISODate,
+  customFilterMatcher?: (task: Task) => boolean
 ): boolean {
   if (filter.search.trim().length > 0) {
     const q = filter.search.trim().toLowerCase();
@@ -181,11 +200,61 @@ function matchesFilter(
     return false;
   }
 
+  if (customFilterMatcher && !customFilterMatcher(task)) {
+    return false;
+  }
+
   return true;
 }
 
+function resolveColorInternal(
+  task: Task,
+  scheduleHealth: ComputedTaskRow['scheduleHealth'],
+  settings: ProjectSettings,
+  options?: BuildRowsOptions
+): string {
+  const defaultColor = task.color || settings.defaultTaskColor;
+  const colorBy = options?.colorBy;
+  if (!colorBy || colorBy.kind === 'task') return defaultColor;
+
+  if (colorBy.kind === 'assignee') {
+    const firstId = task.assigneeIds[0];
+    if (!firstId) return '#94a3b8';
+    const member = options?.members?.find((m) => m.id === firstId);
+    return member?.color ?? defaultColor;
+  }
+
+  if (colorBy.kind === 'variance') {
+    switch (scheduleHealth) {
+      case 'completed':
+        return '#059669';
+      case 'ahead':
+        return '#0891b2';
+      case 'delayed':
+        return '#ea580c';
+      case 'overdue':
+        return '#dc2626';
+      default:
+        return '#4f46e5';
+    }
+  }
+
+  if (colorBy.kind === 'customField') {
+    const def = options?.customFieldDefs?.find((d) => d.id === colorBy.fieldId);
+    const val = task.customFields?.[colorBy.fieldId];
+    if (def?.options && val) {
+      const optId = Array.isArray(val) ? val[0] : String(val);
+      const opt = def.options.find((o) => o.id === optId);
+      if (opt) return opt.color;
+    }
+    return '#94a3b8';
+  }
+
+  return defaultColor;
+}
+
 /**
- * WBSツリーをフラットな表示行配列へ変換（WBS番号・集計値・フィルタ・折りたたみ反映）
+ * WBSツリーをフラットな表示行配列へ変換（WBS番号・集計値・予実差異・フィルタ・折りたたみ反映）
  */
 export function buildComputedRows(
   tasks: Task[],
@@ -193,13 +262,12 @@ export function buildComputedRows(
   criticalResult: CriticalPathResult,
   settings: ProjectSettings,
   today: ISODate,
-  options?: { ignoreCollapse?: boolean }
+  options?: BuildRowsOptions
 ): ComputedTaskRow[] {
   const childrenMap = buildChildrenMap(tasks);
   const rollups = computeRollups(tasks);
   const filtering = isFilterActive(filter);
 
-  // フィルタ有効時、表示すべきノード（直接マッチ + その祖先）を事前判定
   const directMatchIds = new Set<string>();
   const visibleIds = new Set<string>();
 
@@ -208,9 +276,8 @@ export function buildComputedRows(
     for (const task of tasks) {
       const r = rollups.get(task.id)!;
       const isCrit = criticalResult.criticalTaskIds.has(task.id);
-      if (matchesFilter(task, r, isCrit, filter, today)) {
+      if (matchesFilter(task, r, isCrit, filter, today, options?.customFilterMatcher)) {
         directMatchIds.add(task.id);
-        // 自身と全祖先を可視化
         let cur: Task | undefined = task;
         const guard = new Set<string>();
         while (cur && !guard.has(cur.id)) {
@@ -247,9 +314,19 @@ export function buildComputedRows(
       const durationDays =
         r.effectiveType === 'milestone' ? 0 : inclusiveDays(r.startDate, r.endDate);
       const workingDays =
-        r.effectiveType === 'milestone' ? 0 : countWorkingDays(r.startDate, r.endDate, settings);
+        r.effectiveType === 'milestone'
+          ? 0
+          : countWorkingDays(r.startDate, r.endDate, settings, {
+              calendar: options?.calendar,
+              members: options?.members,
+              assigneeIds: task.assigneeIds,
+            });
+
+      const variance = computeTaskVariance(task, r, today);
+      const resolvedColor = resolveColorInternal(task, variance.scheduleHealth, settings, options);
 
       rows.push({
+        rowKind: 'task',
         task,
         wbsNumber,
         depth,
@@ -263,6 +340,10 @@ export function buildComputedRows(
         isCritical,
         slackDays: critInfo ? critInfo.slackDays : null,
         isAncestorOnly: filtering && !directMatchIds.has(task.id),
+        startVarianceDays: variance.startVarianceDays,
+        endVarianceDays: variance.endVarianceDays,
+        scheduleHealth: variance.scheduleHealth,
+        resolvedColor,
       });
 
       const shouldTraverseChildren =

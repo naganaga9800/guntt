@@ -4,7 +4,9 @@ import {
   countWorkingDays,
   diffDaysISO,
   endDateFromWorkingDuration,
+  getDayCalendarMeta,
   getDayOfWeek,
+  isNonWorkingDay,
   isValidISODate,
   toDayIndex,
   fromDayIndex,
@@ -13,14 +15,23 @@ import { getJapaneseHolidayName, isJapaneseHoliday } from './calendar';
 import { buildComputedRows, computeRollups, getDescendantIds } from './wbs';
 import { cascadeSchedule, findViolatedDependencyIds, wouldCreateCycle } from './scheduler';
 import { calculateCriticalPath } from './criticalPath';
+import { computeProjectVarianceSummary, computeTaskVariance, formatVarianceDays } from './variance';
 import { generateId, safeDeepClone } from './id';
-import { DEFAULT_PROJECT_SETTINGS, type Dependency, type FilterState, type Task } from './types';
+import {
+  DEFAULT_PROJECT_SETTINGS,
+  type Dependency,
+  type FilterState,
+  type Member,
+  type ProjectCalendar,
+  type Task,
+} from './types';
 
 const defaultFilter: FilterState = {
   search: '',
   assigneeId: 'all',
   status: 'all',
   onlyCritical: false,
+  customFilters: [],
 };
 
 describe('dateUtils & calendar', () => {
@@ -238,5 +249,136 @@ describe('id & clone utilities', () => {
     const cloned = safeDeepClone(obj);
     cloned.nested.list.push(4);
     expect(obj.nested.list).toEqual([1, 2, 3]);
+  });
+});
+
+describe('fine-grained calendar & member leaves (M6)', () => {
+  const calendar: ProjectCalendar = {
+    workdays: [1, 2, 3, 4, 5],
+    skipJapaneseHolidays: true,
+    exceptions: [
+      // 2026-06-06 (土) を特別稼働日へ上書き
+      { date: '2026-06-06', kind: 'workday', label: '土曜振替出勤' },
+      // 2026-06-03 (水) を特別休業日へ上書き
+      { date: '2026-06-03', kind: 'holiday', label: '創立記念日' },
+    ],
+  };
+
+  const members: Member[] = [
+    {
+      id: 'm1',
+      name: 'Alice',
+      color: '#4f46e5',
+      leaves: [{ id: 'lv1', startDate: '2026-06-04', endDate: '2026-06-05', label: '有給' }],
+    },
+  ];
+
+  it('respects priority: member leave > project exception > holiday > weekday', () => {
+    expect(getDayCalendarMeta('2026-06-06', DEFAULT_PROJECT_SETTINGS, calendar).kind).toBe(
+      'special_workday'
+    );
+    expect(getDayCalendarMeta('2026-06-03', DEFAULT_PROJECT_SETTINGS, calendar).kind).toBe(
+      'special_holiday'
+    );
+    // 特別稼働日(土)は稼働扱い
+    expect(isNonWorkingDay('2026-06-06', DEFAULT_PROJECT_SETTINGS, { calendar })).toBe(false);
+    // 特別休業日(水)は非稼働扱い
+    expect(isNonWorkingDay('2026-06-03', DEFAULT_PROJECT_SETTINGS, { calendar })).toBe(true);
+    // メンバー個別休暇(6/4木)は担当者 m1 にとって非稼働扱い
+    expect(
+      isNonWorkingDay('2026-06-04', DEFAULT_PROJECT_SETTINGS, {
+        calendar,
+        members,
+        assigneeIds: ['m1'],
+      })
+    ).toBe(true);
+    // 2026-06-01(月)〜2026-06-06(土) で m1 の稼働日は 6/1, 6/2, 6/6 の 3日
+    expect(
+      countWorkingDays('2026-06-01', '2026-06-06', DEFAULT_PROJECT_SETTINGS, {
+        calendar,
+        members,
+        assigneeIds: ['m1'],
+      })
+    ).toBe(3);
+  });
+
+  it('protects pinned tasks from auto-reschedule and flags violated dependency', () => {
+    const tasks: Task[] = [
+      {
+        id: 't1',
+        projectId: 'p',
+        parentId: null,
+        order: 0,
+        type: 'task',
+        title: 'Pred',
+        startDate: '2026-06-01',
+        endDate: '2026-06-05',
+        progress: 0,
+        assigneeIds: [],
+        notes: '',
+        collapsed: false,
+      },
+      {
+        id: 't2',
+        projectId: 'p',
+        parentId: null,
+        order: 1,
+        type: 'task',
+        title: 'Pinned Succ',
+        startDate: '2026-06-03',
+        endDate: '2026-06-04',
+        progress: 0,
+        assigneeIds: [],
+        notes: '',
+        collapsed: false,
+        pinned: true,
+      },
+    ];
+    const deps: Dependency[] = [
+      { id: 'd1', projectId: 'p', fromTaskId: 't1', toTaskId: 't2', type: 'FS', lagDays: 0 },
+    ];
+    const cascaded = cascadeSchedule(tasks, deps, ['t1'], DEFAULT_PROJECT_SETTINGS);
+    expect(cascaded.find((t) => t.id === 't2')!.startDate).toBe('2026-06-03');
+    expect(findViolatedDependencyIds(cascaded, deps, DEFAULT_PROJECT_SETTINGS).has('d1')).toBe(
+      true
+    );
+  });
+});
+
+describe('plan vs actual variance (M2)', () => {
+  it('calculates start/end variance days and summary metrics', () => {
+    const t: Task = {
+      id: 'v1',
+      projectId: 'p',
+      parentId: null,
+      order: 0,
+      type: 'task',
+      title: 'Delayed Task',
+      startDate: '2026-06-02',
+      endDate: '2026-06-08',
+      baselineStartDate: '2026-06-01',
+      baselineEndDate: '2026-06-05',
+      actualStartDate: '2026-06-02',
+      progress: 50,
+      assigneeIds: [],
+      notes: '',
+      collapsed: false,
+    };
+    const rollups = computeRollups([t]);
+    const info = computeTaskVariance(t, rollups.get('v1')!, '2026-06-04');
+    expect(info.startVarianceDays).toBe(1);
+    expect(info.endVarianceDays).toBe(3);
+    expect(info.scheduleHealth).toBe('delayed');
+    expect(formatVarianceDays(3)).toBe('+3日');
+    expect(formatVarianceDays(-2)).toBe('-2日');
+    expect(formatVarianceDays(0)).toBe('±0');
+
+    const cpm = calculateCriticalPath([t], [], DEFAULT_PROJECT_SETTINGS);
+    const rows = buildComputedRows([t], defaultFilter, cpm, DEFAULT_PROJECT_SETTINGS, '2026-06-04');
+    const summary = computeProjectVarianceSummary(rows);
+    expect(summary.totalWithBaseline).toBe(1);
+    expect(summary.delayedCount).toBe(1);
+    expect(summary.maxDelayDays).toBe(3);
+    expect(summary.onTimeRate).toBe(0);
   });
 });

@@ -1,4 +1,11 @@
-import type { Dependency, ISODate, ProjectSettings, Task } from './types';
+import type {
+  Dependency,
+  ISODate,
+  Member,
+  ProjectCalendar,
+  ProjectSettings,
+  Task,
+} from './types';
 import {
   addDaysISO,
   addWorkingDaysISO,
@@ -8,8 +15,14 @@ import {
   fromDayIndex,
   snapForwardToWorkday,
   toDayIndex,
+  type CalendarEvalContext,
 } from './dateUtils';
 import { computeRollups, getDescendantIds } from './wbs';
+
+export interface ScheduleCalendarContext {
+  calendar?: ProjectCalendar;
+  members?: Member[];
+}
 
 /**
  * 新しい依存関係 (fromTaskId -> toTaskId) を追加すると循環参照になるか判定する
@@ -28,7 +41,6 @@ export function wouldCreateCycle(
     else adj.set(dep.fromTaskId, [dep.toTaskId]);
   }
 
-  // toTaskId から辿って fromTaskId に到達できるなら循環になる
   const visited = new Set<string>();
   const stack = [toTaskId];
   while (stack.length > 0) {
@@ -51,23 +63,30 @@ export function wouldCreateCycle(
 export function computeConstrainedStartDate(
   predStart: ISODate,
   predEnd: ISODate,
-  succSpanDays: number, // endIdx - startIdx (>= 0)
+  succSpanDays: number,
   dep: Dependency,
-  settings: ProjectSettings
+  settings: ProjectSettings,
+  evalCtx?: CalendarEvalContext
 ): ISODate {
-  const useWorkingDays = settings.workdays.length > 0 && settings.workdays.length < 7;
+  const workdays = evalCtx?.calendar?.workdays ?? settings.workdays;
+  const hasCalendarRules =
+    (workdays.length > 0 && workdays.length < 7) ||
+    Boolean(evalCtx?.calendar?.exceptions?.length) ||
+    Boolean(settings.respectMemberLeaves && evalCtx?.assigneeIds?.length);
+
   const shiftDate = (base: ISODate, delta: number): ISODate => {
     if (delta === 0) return base;
-    return useWorkingDays ? addWorkingDaysISO(base, delta, settings) : addDaysISO(base, delta);
+    return hasCalendarRules
+      ? addWorkingDaysISO(base, delta, settings, evalCtx)
+      : addDaysISO(base, delta);
   };
 
   let requiredStart: ISODate;
 
   switch (dep.type) {
     case 'FS': {
-      // 先行終了日の翌営業日（または翌日） + lag
-      const nextBase = useWorkingDays
-        ? snapForwardToWorkday(addDaysISO(predEnd, 1), settings)
+      const nextBase = hasCalendarRules
+        ? snapForwardToWorkday(addDaysISO(predEnd, 1), settings, evalCtx)
         : addDaysISO(predEnd, 1);
       requiredStart = shiftDate(nextBase, dep.lagDays);
       break;
@@ -88,8 +107,8 @@ export function computeConstrainedStartDate(
     }
   }
 
-  if (useWorkingDays) {
-    requiredStart = snapForwardToWorkday(requiredStart, settings);
+  if (hasCalendarRules) {
+    requiredStart = snapForwardToWorkday(requiredStart, settings, evalCtx);
   }
 
   return requiredStart;
@@ -97,13 +116,15 @@ export function computeConstrainedStartDate(
 
 /**
  * 変更されたタスク群から依存関係を辿り、制約違反している後続タスクを自動で後ろへ押し出す。
- * 変更がない場合も含め、新しい Task 配列を返す。
+ * - pinned === true のタスクは移動させず保護する
+ * - calendar / members（個別休暇）を考慮して稼働日数を維持する
  */
 export function cascadeSchedule(
   tasks: Task[],
   dependencies: Dependency[],
   seedTaskIds: string[],
-  settings: ProjectSettings
+  settings: ProjectSettings,
+  calCtx?: ScheduleCalendarContext
 ): Task[] {
   if (!settings.autoSchedule || dependencies.length === 0 || seedTaskIds.length === 0) {
     return tasks;
@@ -112,7 +133,6 @@ export function cascadeSchedule(
   const nextTasks = tasks.map((t) => ({ ...t }));
   const taskMap = new Map(nextTasks.map((t) => [t.id, t]));
 
-  // outgoing edges map
   const outgoing = new Map<string, Dependency[]>();
   for (const dep of dependencies) {
     const list = outgoing.get(dep.fromTaskId);
@@ -120,7 +140,6 @@ export function cascadeSchedule(
     else outgoing.set(dep.fromTaskId, [dep]);
   }
 
-  // 親タスクが変更された場合も検知するため、変更タスクの祖先IDもキューに含める
   const queue: string[] = [];
   const enqueueWithAncestors = (taskId: string) => {
     let cur = taskMap.get(taskId);
@@ -136,7 +155,6 @@ export function cascadeSchedule(
     enqueueWithAncestors(id);
   }
 
-  const useWorkingDays = settings.workdays.length > 0 && settings.workdays.length < 7;
   let iterations = 0;
   const maxIterations = Math.max(500, nextTasks.length * 20);
 
@@ -155,41 +173,64 @@ export function cascadeSchedule(
       const succRollup = rollups.get(dep.toTaskId);
       if (!succTask || !succRollup) continue;
 
+      // ピン留めタスクは自動移動から保護
+      if (succTask.pinned) continue;
+
+      const evalCtx: CalendarEvalContext = {
+        calendar: calCtx?.calendar,
+        members: calCtx?.members,
+        assigneeIds: succTask.assigneeIds,
+      };
+      const workdays = calCtx?.calendar?.workdays ?? settings.workdays;
+      const useWorkingDays =
+        (workdays.length > 0 && workdays.length < 7) ||
+        Boolean(calCtx?.calendar?.exceptions?.length) ||
+        Boolean(settings.respectMemberLeaves && succTask.assigneeIds.length > 0);
+
       const succSpan = Math.max(0, diffDaysISO(succRollup.startDate, succRollup.endDate));
       const requiredStart = computeConstrainedStartDate(
         predRollup.startDate,
         predRollup.endDate,
         succSpan,
         dep,
-        settings
+        settings,
+        evalCtx
       );
 
       const deltaDays = diffDaysISO(succRollup.startDate, requiredStart);
       if (deltaDays <= 0) continue;
 
       if (succRollup.hasChildren) {
-        // サマリータスクが後続の場合は、その子孫リーフを一括シフトする
         const descIds = getDescendantIds(nextTasks, succTask.id);
         for (const dId of descIds) {
           const desc = taskMap.get(dId);
-          if (!desc) continue;
+          if (!desc || desc.pinned) continue;
           const descRollup = rollups.get(dId);
           if (descRollup?.hasChildren) continue;
-          shiftSingleTask(desc, deltaDays, useWorkingDays, settings);
+          const descCtx: CalendarEvalContext = {
+            calendar: calCtx?.calendar,
+            members: calCtx?.members,
+            assigneeIds: desc.assigneeIds,
+          };
+          shiftSingleTask(desc, deltaDays, useWorkingDays, settings, descCtx);
         }
         enqueueWithAncestors(succTask.id);
       } else {
-        // リーフタスク（通常タスクまたはマイルストーン）を新しい開始日へ移動
         if (succTask.type === 'milestone') {
           succTask.startDate = requiredStart;
           succTask.endDate = requiredStart;
         } else if (useWorkingDays) {
           const origWorking = Math.max(
             1,
-            countWorkingDays(succTask.startDate, succTask.endDate, settings)
+            countWorkingDays(succTask.startDate, succTask.endDate, settings, evalCtx)
           );
           succTask.startDate = requiredStart;
-          succTask.endDate = endDateFromWorkingDuration(requiredStart, origWorking, settings);
+          succTask.endDate = endDateFromWorkingDuration(
+            requiredStart,
+            origWorking,
+            settings,
+            evalCtx
+          );
         } else {
           succTask.startDate = requiredStart;
           succTask.endDate = addDaysISO(requiredStart, succSpan);
@@ -206,21 +247,29 @@ function shiftSingleTask(
   task: Task,
   deltaDays: number,
   useWorkingDays: boolean,
-  settings: ProjectSettings
+  settings: ProjectSettings,
+  evalCtx: CalendarEvalContext
 ): void {
   if (task.type === 'milestone') {
     let next = addDaysISO(task.startDate, deltaDays);
-    if (useWorkingDays) next = snapForwardToWorkday(next, settings);
+    if (useWorkingDays) next = snapForwardToWorkday(next, settings, evalCtx);
     task.startDate = next;
     task.endDate = next;
     return;
   }
 
   if (useWorkingDays) {
-    const origWorking = Math.max(1, countWorkingDays(task.startDate, task.endDate, settings));
-    const nextStart = snapForwardToWorkday(addDaysISO(task.startDate, deltaDays), settings);
+    const origWorking = Math.max(
+      1,
+      countWorkingDays(task.startDate, task.endDate, settings, evalCtx)
+    );
+    const nextStart = snapForwardToWorkday(
+      addDaysISO(task.startDate, deltaDays),
+      settings,
+      evalCtx
+    );
     task.startDate = nextStart;
-    task.endDate = endDateFromWorkingDuration(nextStart, origWorking, settings);
+    task.endDate = endDateFromWorkingDuration(nextStart, origWorking, settings, evalCtx);
   } else {
     task.startDate = addDaysISO(task.startDate, deltaDays);
     task.endDate = addDaysISO(task.endDate, deltaDays);
@@ -228,21 +277,30 @@ function shiftSingleTask(
 }
 
 /**
- * 現在のスケジュールで制約違反（後続タスクが先行タスク制約より前に開始している）
- * となっている依存関係ID集合を返す
+ * 現在のスケジュールで制約違反となっている依存関係ID集合を返す
+ * （Auto-schedule OFF 時、または後続タスクが pinned の場合の警告表示に使用）
  */
 export function findViolatedDependencyIds(
   tasks: Task[],
   dependencies: Dependency[],
-  settings: ProjectSettings
+  settings: ProjectSettings,
+  calCtx?: ScheduleCalendarContext
 ): Set<string> {
   const violated = new Set<string>();
   const rollups = computeRollups(tasks);
+  const taskMap = new Map(tasks.map((t) => [t.id, t]));
 
   for (const dep of dependencies) {
     const pred = rollups.get(dep.fromTaskId);
     const succ = rollups.get(dep.toTaskId);
-    if (!pred || !succ) continue;
+    const succTask = taskMap.get(dep.toTaskId);
+    if (!pred || !succ || !succTask) continue;
+
+    const evalCtx: CalendarEvalContext = {
+      calendar: calCtx?.calendar,
+      members: calCtx?.members,
+      assigneeIds: succTask.assigneeIds,
+    };
 
     const succSpan = Math.max(0, diffDaysISO(succ.startDate, succ.endDate));
     const requiredStart = computeConstrainedStartDate(
@@ -250,7 +308,8 @@ export function findViolatedDependencyIds(
       pred.endDate,
       succSpan,
       dep,
-      settings
+      settings,
+      evalCtx
     );
 
     if (toDayIndex(succ.startDate) < toDayIndex(requiredStart)) {

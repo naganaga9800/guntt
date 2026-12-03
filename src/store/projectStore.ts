@@ -1,20 +1,28 @@
 import { create } from 'zustand';
 import { produce } from 'immer';
 import {
+  DEFAULT_PROJECT_CALENDAR,
   DEFAULT_PROJECT_SETTINGS,
   TASK_COLORS,
+  type CalendarException,
+  type CustomFieldDefinition,
+  type CustomFieldValue,
   type Dependency,
   type DependencyType,
+  type ISODate,
   type Member,
+  type MemberLeave,
   type Project,
   type ProjectSettings,
   type ProjectSnapshot,
+  type SavedView,
   type Task,
   type TaskType,
 } from '../domain/types';
 import {
   addDaysISO,
   diffDaysISO,
+  fromDayIndex,
   snapForwardToWorkday,
   todayISODate,
   toDayIndex,
@@ -28,6 +36,7 @@ import {
 import { cascadeSchedule, wouldCreateCycle } from '../domain/scheduler';
 import { createSampleProject } from '../domain/sampleData';
 import { generateId, safeDeepClone } from '../domain/id';
+import { normalizeProjectSnapshot } from '../domain/normalize';
 import {
   deleteProjectSnapshot,
   listProjects,
@@ -46,7 +55,10 @@ const LAST_PROJECT_KEY = 'guntt_last_project_id';
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
-function schedulePersist(get: () => ProjectStoreState, set: (partial: Partial<ProjectStoreState>) => void) {
+function schedulePersist(
+  get: () => ProjectStoreState,
+  set: (partial: Partial<ProjectStoreState>) => void
+) {
   set({ saveStatus: 'saving' });
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
@@ -83,6 +95,9 @@ export interface AddTaskOptions {
   type?: TaskType;
   startDate?: string;
   endDate?: string;
+  progress?: number;
+  assigneeIds?: string[];
+  notes?: string;
 }
 
 export interface ProjectStoreState {
@@ -103,18 +118,49 @@ export interface ProjectStoreState {
 
   updateProjectMeta: (patch: Partial<Pick<Project, 'name' | 'description'>>) => void;
   updateProjectSettings: (patch: Partial<ProjectSettings>) => void;
+
+  // 細かなカレンダー（M6）
+  addCalendarExceptionRange: (
+    startDate: ISODate,
+    endDate: ISODate,
+    kind: CalendarException['kind'],
+    label: string
+  ) => number;
+  removeCalendarException: (date: ISODate) => void;
+  addMemberLeave: (
+    memberId: string,
+    startDate: ISODate,
+    endDate: ISODate,
+    label?: string
+  ) => MemberLeave | null;
+  removeMemberLeave: (memberId: string, leaveId: string) => void;
+
+  // メンバー管理
   addMember: (name: string, color?: string) => Member | null;
-  updateMember: (memberId: string, patch: Partial<Pick<Member, 'name' | 'color'>>) => void;
+  updateMember: (memberId: string, patch: Partial<Pick<Member, 'name' | 'color' | 'dailyCapacityHours' | 'role'>>) => void;
   removeMember: (memberId: string) => void;
 
+  // カスタム項目・保存ビュー（M5）
+  addCustomFieldDef: (def: Omit<CustomFieldDefinition, 'id' | 'order'>) => CustomFieldDefinition | null;
+  updateCustomFieldDef: (fieldId: string, patch: Partial<Omit<CustomFieldDefinition, 'id'>>) => void;
+  deleteCustomFieldDef: (fieldId: string) => void;
+  updateTaskCustomField: (taskId: string, fieldId: string, value: CustomFieldValue) => void;
+  saveViewPreset: (view: Omit<SavedView, 'id'>) => SavedView | null;
+  deleteViewPreset: (viewId: string) => void;
+
+  // タスク操作
   addTask: (options?: AddTaskOptions) => Task | null;
+  addTasksBatch: (items: AddTaskOptions[]) => Task[];
   updateTask: (
     taskId: string,
     patch: Partial<Omit<Task, 'id' | 'projectId'>>,
     options?: { recordHistory?: boolean; triggerCascade?: boolean }
   ) => void;
   commitHistorySnapshot: () => void;
-  updateTasksBulk: (taskIds: string[], patch: Partial<Pick<Task, 'assigneeIds' | 'color' | 'progress'>>) => void;
+  updateTasksBulk: (
+    taskIds: string[],
+    patch: Partial<Pick<Task, 'assigneeIds' | 'color' | 'progress' | 'pinned'>>
+  ) => void;
   shiftTasksBulk: (taskIds: string[], deltaDays: number) => void;
   deleteTasks: (taskIds: string[]) => number;
   duplicateTasks: (taskIds: string[]) => string[];
@@ -125,6 +171,7 @@ export interface ProjectStoreState {
   toggleCollapse: (taskId: string) => void;
   setAllCollapsed: (collapsed: boolean) => void;
 
+  // 依存関係
   addDependency: (
     fromTaskId: string,
     toTaskId: string,
@@ -137,7 +184,8 @@ export interface ProjectStoreState {
   ) => void;
   deleteDependency: (depId: string) => void;
 
-  saveBaseline: () => void;
+  // 予実ベースライン（M2）
+  saveBaseline: (label?: string) => void;
   clearBaseline: () => void;
 
   undo: () => boolean;
@@ -175,10 +223,11 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
         const lastId = localStorage.getItem(LAST_PROJECT_KEY);
         const targetId =
-          (lastId && projects.some((p) => p.id === lastId) ? lastId : projects[0].id);
+          lastId && projects.some((p) => p.id === lastId) ? lastId : projects[0].id;
 
-        const snap = await loadProjectSnapshot(targetId);
-        if (snap) {
+        const rawSnap = await loadProjectSnapshot(targetId);
+        if (rawSnap) {
+          const snap = normalizeProjectSnapshot(rawSnap);
           set({
             projects,
             currentProject: snap.project,
@@ -194,7 +243,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         }
       } catch (err) {
         console.error('DB initialization error, falling back to in-memory sample:', err);
-        const sample = createSampleProject();
+        const sample = normalizeProjectSnapshot(createSampleProject());
         set({
           projects: [sample.project],
           currentProject: sample.project,
@@ -206,8 +255,9 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     },
 
     switchProject: async (projectId) => {
-      const snap = await loadProjectSnapshot(projectId);
-      if (!snap) return;
+      const rawSnap = await loadProjectSnapshot(projectId);
+      if (!rawSnap) return;
+      const snap = normalizeProjectSnapshot(rawSnap);
       localStorage.setItem(LAST_PROJECT_KEY, projectId);
       set({
         currentProject: snap.project,
@@ -222,15 +272,19 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       const now = Date.now();
       const projectId = generateId('proj');
       const settings = { ...DEFAULT_PROJECT_SETTINGS };
-      const start = snapForwardToWorkday(todayISODate(), settings);
+      const calendar = { ...DEFAULT_PROJECT_CALENDAR, exceptions: [] };
+      const start = snapForwardToWorkday(todayISODate(), settings, { calendar });
       const project: Project = {
         id: projectId,
         name: name.trim() || '新規プロジェクト',
         description: description.trim(),
         settings,
+        calendar,
         members: [
-          { id: generateId('mem', 6), name: '担当者 A', color: '#4f46e5' },
+          { id: generateId('mem', 6), name: '担当者 A', color: '#4f46e5', leaves: [] },
         ],
+        customFieldDefs: [],
+        savedViews: [],
         createdAt: now,
         updatedAt: now,
       };
@@ -251,6 +305,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
               color: settings.defaultTaskColor,
               notes: '',
               collapsed: false,
+              customFields: {},
             },
             {
               id: generateId('t'),
@@ -266,6 +321,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
               color: '#0891b2',
               notes: '',
               collapsed: false,
+              customFields: {},
             },
           ]
         : [];
@@ -294,9 +350,10 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         projects = await listProjects();
       }
       const nextId = projects[0].id;
-      const snap = await loadProjectSnapshot(nextId);
+      const rawSnap = await loadProjectSnapshot(nextId);
       localStorage.setItem(LAST_PROJECT_KEY, nextId);
-      if (snap) {
+      if (rawSnap) {
+        const snap = normalizeProjectSnapshot(rawSnap);
         set({
           projects,
           currentProject: snap.project,
@@ -308,7 +365,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       }
     },
 
-    importSnapshot: async (snapshot) => {
+    importSnapshot: async (rawSnapshot) => {
+      const snapshot = normalizeProjectSnapshot(rawSnapshot);
       await saveProjectSnapshot(snapshot);
       const projects = await listProjects();
       localStorage.setItem(LAST_PROJECT_KEY, snapshot.project.id);
@@ -336,12 +394,128 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       const { currentProject } = get();
       if (!currentProject) return;
       pushHistory();
+      const nextSettings = { ...currentProject.settings, ...patch };
+      const curCal = currentProject.calendar ?? {
+        ...DEFAULT_PROJECT_CALENDAR,
+        exceptions: [],
+      };
+      const nextCalendar = {
+        ...curCal,
+        workdays: patch.workdays ?? curCal.workdays,
+        skipJapaneseHolidays: patch.skipHolidays ?? curCal.skipJapaneseHolidays,
+      };
       const nextProject: Project = {
         ...currentProject,
-        settings: { ...currentProject.settings, ...patch },
+        settings: nextSettings,
+        calendar: nextCalendar,
         updatedAt: Date.now(),
       };
       set({ currentProject: nextProject });
+      schedulePersist(get, set);
+    },
+
+    addCalendarExceptionRange: (startDate, endDate, kind, label) => {
+      const { currentProject } = get();
+      if (!currentProject) return 0;
+      const s = toDayIndex(startDate);
+      const e = Math.max(s, toDayIndex(endDate));
+      const daysCount = Math.min(60, e - s + 1);
+      if (daysCount <= 0) return 0;
+
+      pushHistory();
+      const curCal = currentProject.calendar ?? {
+        ...DEFAULT_PROJECT_CALENDAR,
+        workdays: currentProject.settings.workdays,
+        skipJapaneseHolidays: currentProject.settings.skipHolidays,
+        exceptions: [],
+      };
+      const byDate = new Map(curCal.exceptions.map((ex) => [ex.date, ex]));
+      const cleanLabel = label.trim() || (kind === 'workday' ? '特別稼働日' : '特別休業日');
+
+      for (let i = 0; i < daysCount; i++) {
+        const d = fromDayIndex(s + i);
+        byDate.set(d, { date: d, kind, label: cleanLabel });
+      }
+
+      const nextExceptions = Array.from(byDate.values()).sort((a, b) =>
+        a.date.localeCompare(b.date)
+      );
+
+      set({
+        currentProject: {
+          ...currentProject,
+          calendar: { ...curCal, exceptions: nextExceptions },
+          updatedAt: Date.now(),
+        },
+      });
+      schedulePersist(get, set);
+      return daysCount;
+    },
+
+    removeCalendarException: (date) => {
+      const { currentProject } = get();
+      if (!currentProject?.calendar) return;
+      pushHistory();
+      set({
+        currentProject: {
+          ...currentProject,
+          calendar: {
+            ...currentProject.calendar,
+            exceptions: currentProject.calendar.exceptions.filter((ex) => ex.date !== date),
+          },
+          updatedAt: Date.now(),
+        },
+      });
+      schedulePersist(get, set);
+    },
+
+    addMemberLeave: (memberId, startDate, endDate, label) => {
+      const { currentProject } = get();
+      if (!currentProject) return null;
+      const s = toDayIndex(startDate);
+      const e = Math.max(s, toDayIndex(endDate));
+      const leave: MemberLeave = {
+        id: generateId('lv'),
+        startDate: fromDayIndex(s),
+        endDate: fromDayIndex(e),
+        label: label?.trim() || '個別休暇',
+      };
+      pushHistory();
+      set({
+        currentProject: {
+          ...currentProject,
+          members: currentProject.members.map((m) =>
+            m.id === memberId
+              ? {
+                  ...m,
+                  leaves: [...(m.leaves ?? []), leave].sort((a, b) =>
+                    a.startDate.localeCompare(b.startDate)
+                  ),
+                }
+              : m
+          ),
+          updatedAt: Date.now(),
+        },
+      });
+      schedulePersist(get, set);
+      return leave;
+    },
+
+    removeMemberLeave: (memberId, leaveId) => {
+      const { currentProject } = get();
+      if (!currentProject) return;
+      pushHistory();
+      set({
+        currentProject: {
+          ...currentProject,
+          members: currentProject.members.map((m) =>
+            m.id === memberId
+              ? { ...m, leaves: (m.leaves ?? []).filter((lv) => lv.id !== leaveId) }
+              : m
+          ),
+          updatedAt: Date.now(),
+        },
+      });
       schedulePersist(get, set);
     },
 
@@ -354,6 +528,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         id: generateId('mem'),
         name: trimmed,
         color: color || TASK_COLORS[currentProject.members.length % TASK_COLORS.length],
+        leaves: [],
       };
       set({
         currentProject: {
@@ -401,6 +576,122 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       schedulePersist(get, set);
     },
 
+    addCustomFieldDef: (defInput) => {
+      const { currentProject } = get();
+      const name = defInput.name.trim();
+      if (!currentProject || !name) return null;
+      pushHistory();
+      const defs = currentProject.customFieldDefs ?? [];
+      const created: CustomFieldDefinition = {
+        ...defInput,
+        id: generateId('cf'),
+        name,
+        order: defs.length,
+      };
+      set({
+        currentProject: {
+          ...currentProject,
+          customFieldDefs: [...defs, created],
+          updatedAt: Date.now(),
+        },
+      });
+      schedulePersist(get, set);
+      return created;
+    },
+
+    updateCustomFieldDef: (fieldId, patch) => {
+      const { currentProject } = get();
+      if (!currentProject) return;
+      pushHistory();
+      const defs = currentProject.customFieldDefs ?? [];
+      set({
+        currentProject: {
+          ...currentProject,
+          customFieldDefs: defs.map((d) => (d.id === fieldId ? { ...d, ...patch } : d)),
+          updatedAt: Date.now(),
+        },
+      });
+      schedulePersist(get, set);
+    },
+
+    deleteCustomFieldDef: (fieldId) => {
+      const { currentProject, tasks } = get();
+      if (!currentProject) return;
+      pushHistory();
+      const defs = (currentProject.customFieldDefs ?? []).filter((d) => d.id !== fieldId);
+      const cleanedTasks = tasks.map((t) => {
+        if (!t.customFields || !(fieldId in t.customFields)) return t;
+        const nextCf = { ...t.customFields };
+        delete nextCf[fieldId];
+        return { ...t, customFields: nextCf };
+      });
+      set({
+        currentProject: {
+          ...currentProject,
+          customFieldDefs: defs,
+          updatedAt: Date.now(),
+        },
+        tasks: cleanedTasks,
+      });
+      schedulePersist(get, set);
+    },
+
+    updateTaskCustomField: (taskId, fieldId, value) => {
+      const { currentProject, tasks } = get();
+      if (!currentProject) return;
+      pushHistory();
+      set({
+        tasks: tasks.map((t) =>
+          t.id === taskId
+            ? {
+                ...t,
+                customFields: {
+                  ...(t.customFields ?? {}),
+                  [fieldId]: value,
+                },
+              }
+            : t
+        ),
+      });
+      schedulePersist(get, set);
+    },
+
+    saveViewPreset: (viewInput) => {
+      const { currentProject } = get();
+      if (!currentProject) return null;
+      const name = viewInput.name.trim();
+      if (!name) return null;
+      pushHistory();
+      const created: SavedView = {
+        ...viewInput,
+        id: generateId('vw'),
+        name,
+      };
+      set({
+        currentProject: {
+          ...currentProject,
+          savedViews: [...(currentProject.savedViews ?? []), created],
+          updatedAt: Date.now(),
+        },
+      });
+      schedulePersist(get, set);
+      return created;
+    },
+
+    deleteViewPreset: (viewId) => {
+      const { currentProject } = get();
+      if (!currentProject) return;
+      pushHistory();
+      set({
+        currentProject: {
+          ...currentProject,
+          savedViews: (currentProject.savedViews ?? []).filter((v) => v.id !== viewId),
+          updatedAt: Date.now(),
+        },
+      });
+      schedulePersist(get, set);
+    },
+
     addTask: (options = {}) => {
       const { currentProject, tasks } = get();
       if (!currentProject) return null;
@@ -408,7 +699,11 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
       let parentId: string | null = options.parentId ?? null;
       let insertOrder = tasks.length;
-      let baseStart = options.startDate ?? snapForwardToWorkday(todayISODate(), currentProject.settings);
+      let baseStart =
+        options.startDate ??
+        snapForwardToWorkday(todayISODate(), currentProject.settings, {
+          calendar: currentProject.calendar,
+        });
 
       if (options.afterTaskId) {
         const refTask = tasks.find((t) => t.id === options.afterTaskId);
@@ -430,9 +725,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
       const type: TaskType = options.type ?? 'task';
       const endDate =
-        type === 'milestone'
-          ? baseStart
-          : options.endDate ?? addDaysISO(baseStart, 2);
+        type === 'milestone' ? baseStart : options.endDate ?? addDaysISO(baseStart, 2);
 
       const newTask: Task = {
         id: generateId('t'),
@@ -443,14 +736,14 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         title: options.title ?? (type === 'milestone' ? '新しいマイルストーン' : '新しいタスク'),
         startDate: baseStart,
         endDate,
-        progress: 0,
-        assigneeIds: [],
+        progress: options.progress ?? 0,
+        assigneeIds: options.assigneeIds ?? [],
         color: currentProject.settings.defaultTaskColor,
-        notes: '',
+        notes: options.notes ?? '',
         collapsed: false,
+        customFields: {},
       };
 
-      // 親タスクが折りたたまれている場合は展開する
       const updated = normalizeSiblingOrders(
         [...tasks, newTask].map((t) =>
           t.id === parentId ? { ...t, collapsed: false } : t
@@ -460,6 +753,56 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       set({ tasks: updated });
       schedulePersist(get, set);
       return newTask;
+    },
+
+    addTasksBatch: (items) => {
+      const { currentProject, tasks } = get();
+      if (!currentProject || items.length === 0) return [];
+      pushHistory();
+
+      const defaultStart = snapForwardToWorkday(todayISODate(), currentProject.settings, {
+        calendar: currentProject.calendar,
+      });
+
+      const created: Task[] = [];
+      let baseOrder = tasks.length;
+      let sharedParent: string | null = null;
+
+      if (items[0].afterTaskId) {
+        const ref = tasks.find((t) => t.id === items[0].afterTaskId);
+        if (ref) {
+          sharedParent = items[0].parentId !== undefined ? items[0].parentId : ref.parentId;
+          baseOrder = ref.order + 0.1;
+        }
+      }
+
+      items.forEach((opt, idx) => {
+        const type: TaskType = opt.type ?? 'task';
+        const startDate = opt.startDate ?? defaultStart;
+        const endDate =
+          type === 'milestone' ? startDate : opt.endDate ?? addDaysISO(startDate, 2);
+        created.push({
+          id: generateId('t'),
+          projectId: currentProject.id,
+          parentId: opt.parentId !== undefined ? opt.parentId : sharedParent,
+          order: baseOrder + idx * 0.01,
+          type,
+          title: opt.title?.trim() || '新しいタスク',
+          startDate,
+          endDate,
+          progress: opt.progress ?? 0,
+          assigneeIds: opt.assigneeIds ?? [],
+          color: currentProject.settings.defaultTaskColor,
+          notes: opt.notes ?? '',
+          collapsed: false,
+          customFields: {},
+        });
+      });
+
+      const updated = normalizeSiblingOrders([...tasks, ...created]);
+      set({ tasks: updated });
+      schedulePersist(get, set);
+      return created;
     },
 
     commitHistorySnapshot: () => {
@@ -474,9 +817,12 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
       if (recordHistory) pushHistory();
 
+      const today = todayISODate();
+
       let nextTasks = produce(tasks, (draft) => {
         const target = draft.find((t) => t.id === taskId);
         if (!target) return;
+        const prevProgress = target.progress;
         Object.assign(target, patch);
 
         if (target.type === 'milestone') {
@@ -491,13 +837,26 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
         if (patch.progress !== undefined) {
           target.progress = Math.max(0, Math.min(100, Math.round(target.progress)));
+          // 予実入力省力化: 進捗着手/完了時に実績日が未設定なら自動記録
+          if (prevProgress === 0 && target.progress > 0 && !target.actualStartDate && patch.actualStartDate === undefined) {
+            target.actualStartDate = today;
+          }
+          if (target.progress >= 100 && !target.actualEndDate && patch.actualEndDate === undefined) {
+            target.actualEndDate = today;
+          }
         }
       });
 
       const dateChanged =
-        patch.startDate !== undefined || patch.endDate !== undefined || patch.type !== undefined;
+        patch.startDate !== undefined ||
+        patch.endDate !== undefined ||
+        patch.type !== undefined ||
+        patch.assigneeIds !== undefined;
       if (triggerCascade && dateChanged && currentProject.settings.autoSchedule) {
-        nextTasks = cascadeSchedule(nextTasks, dependencies, [taskId], currentProject.settings);
+        nextTasks = cascadeSchedule(nextTasks, dependencies, [taskId], currentProject.settings, {
+          calendar: currentProject.calendar,
+          members: currentProject.members,
+        });
       }
 
       set({ tasks: nextTasks });
@@ -554,7 +913,11 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           nextTasks,
           dependencies,
           Array.from(targetLeaves),
-          currentProject.settings
+          currentProject.settings,
+          {
+            calendar: currentProject.calendar,
+            members: currentProject.members,
+          }
         );
       }
 
@@ -605,6 +968,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           id: newId,
           title: `${orig.title} (コピー)`,
           order: orig.order + 0.5,
+          customFields: orig.customFields ? { ...orig.customFields } : {},
         });
       }
 
@@ -622,7 +986,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       const childrenMap = buildChildrenMap(tasks);
       const siblings = childrenMap.get(target.parentId ?? null) ?? [];
       const idx = siblings.findIndex((s) => s.id === taskId);
-      if (idx <= 0) return false; // 直前の兄弟がいない
+      if (idx <= 0) return false;
 
       const newParent = siblings[idx - 1];
       const newSiblings = childrenMap.get(newParent.id) ?? [];
@@ -674,7 +1038,6 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       const targetTask = tasks.find((t) => t.id === targetId);
       if (!dragTask || !targetTask) return false;
 
-      // 自分の子孫の中へ移動する循環を禁止
       const descendants = getDescendantIds(tasks, dragId);
       if (descendants.has(targetId)) return false;
 
@@ -756,7 +1119,10 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       const nextDeps = [...dependencies, dep];
       let nextTasks = tasks;
       if (currentProject.settings.autoSchedule) {
-        nextTasks = cascadeSchedule(tasks, nextDeps, [fromTaskId], currentProject.settings);
+        nextTasks = cascadeSchedule(tasks, nextDeps, [fromTaskId], currentProject.settings, {
+          calendar: currentProject.calendar,
+          members: currentProject.members,
+        });
       }
 
       set({ dependencies: nextDeps, tasks: nextTasks });
@@ -774,7 +1140,16 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       const nextDeps = dependencies.map((d) => (d.id === depId ? { ...d, ...patch } : d));
       let nextTasks = tasks;
       if (currentProject.settings.autoSchedule) {
-        nextTasks = cascadeSchedule(tasks, nextDeps, [target.fromTaskId], currentProject.settings);
+        nextTasks = cascadeSchedule(
+          tasks,
+          nextDeps,
+          [target.fromTaskId],
+          currentProject.settings,
+          {
+            calendar: currentProject.calendar,
+            members: currentProject.members,
+          }
+        );
       }
 
       set({ dependencies: nextDeps, tasks: nextTasks });
@@ -789,8 +1164,9 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       schedulePersist(get, set);
     },
 
-    saveBaseline: () => {
-      const { tasks } = get();
+    saveBaseline: (label) => {
+      const { currentProject, tasks } = get();
+      if (!currentProject) return;
       pushHistory();
       const rollups = computeRollups(tasks);
       const nextTasks = tasks.map((t) => {
@@ -801,19 +1177,38 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           baselineEndDate: r?.endDate ?? t.endDate,
         };
       });
-      set({ tasks: nextTasks });
+      const nextProject: Project = {
+        ...currentProject,
+        settings: {
+          ...currentProject.settings,
+          baselineCapturedAt: Date.now(),
+          baselineLabel: label?.trim() || currentProject.settings.baselineLabel || '承認計画',
+        },
+        updatedAt: Date.now(),
+      };
+      set({ currentProject: nextProject, tasks: nextTasks });
       schedulePersist(get, set);
     },
 
     clearBaseline: () => {
-      const { tasks } = get();
+      const { currentProject, tasks } = get();
+      if (!currentProject) return;
       pushHistory();
       const nextTasks = tasks.map((t) => ({
         ...t,
         baselineStartDate: undefined,
         baselineEndDate: undefined,
       }));
-      set({ tasks: nextTasks });
+      const nextProject: Project = {
+        ...currentProject,
+        settings: {
+          ...currentProject.settings,
+          baselineCapturedAt: undefined,
+          baselineLabel: undefined,
+        },
+        updatedAt: Date.now(),
+      };
+      set({ currentProject: nextProject, tasks: nextTasks });
       schedulePersist(get, set);
     },
 
@@ -853,5 +1248,4 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
   };
 });
 
-// 未使用 import 警告抑止
 void diffDaysISO;
