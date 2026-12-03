@@ -104,6 +104,7 @@ export const Toolbar: React.FC = () => {
 
   const zoomLevel = useUiStore((s) => s.zoomLevel);
   const setZoomLevel = useUiStore((s) => s.setZoomLevel);
+  const viewMode = useUiStore((s) => s.viewMode);
   const density = useUiStore((s) => s.density);
   const setDensity = useUiStore((s) => s.setDensity);
   const showCriticalPath = useUiStore((s) => s.showCriticalPath);
@@ -182,7 +183,7 @@ export const Toolbar: React.FC = () => {
     if (!name) return;
     const saved = saveViewPreset({
       name,
-      viewMode: 'gantt',
+      viewMode,
       groupBy,
       colorBy,
       customFilters: filter.customFilters.map((r) => ({ ...r })),

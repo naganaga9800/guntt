@@ -8,18 +8,23 @@ import {
   HStack,
   IconButton,
   Menu,
+  SegmentedControl,
   Separator,
   Text,
   Tooltip,
   useColorMode,
 } from '@yamada-ui/react';
 import {
+  BarChart3,
+  CalendarDays,
   Check,
   ChevronDown,
   Download,
   FolderPlus,
+  GanttChart,
   GitBranch,
   HelpCircle,
+  Kanban,
   Moon,
   Plus,
   Redo2,
@@ -28,8 +33,16 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react';
+import type { ViewMode } from '../../domain/types';
 import { useProjectStore } from '../../store/projectStore';
 import { useUiStore } from '../../store/uiStore';
+
+const VIEW_TABS: Array<{ value: ViewMode; label: string; icon: React.ReactNode }> = [
+  { value: 'gantt', label: 'ガント', icon: <GanttChart size={13} /> },
+  { value: 'kanban', label: 'カンバン', icon: <Kanban size={13} /> },
+  { value: 'summary', label: '集計', icon: <BarChart3 size={13} /> },
+  { value: 'calendar', label: 'カレンダー', icon: <CalendarDays size={13} /> },
+];
 
 export const TopBar: React.FC = () => {
   const projects = useProjectStore((s) => s.projects);
@@ -43,6 +56,8 @@ export const TopBar: React.FC = () => {
   const redo = useProjectStore((s) => s.redo);
   const saveBaseline = useProjectStore((s) => s.saveBaseline);
 
+  const viewMode = useUiStore((s) => s.viewMode);
+  const setViewMode = useUiStore((s) => s.setViewMode);
   const showBaseline = useUiStore((s) => s.showBaseline);
   const toggleBaseline = useUiStore((s) => s.toggleBaseline);
   const setActiveModal = useUiStore((s) => s.setActiveModal);
@@ -58,19 +73,22 @@ export const TopBar: React.FC = () => {
   };
 
   return (
-    <Flex
+    <Box
       as="header"
-      h="12"
       flexShrink={0}
-      align="center"
-      justify="space-between"
-      px="3"
       borderBottomWidth="1px"
       borderColor="border"
       bg="bg"
       userSelect="none"
       zIndex={30}
     >
+      <Flex
+        h="12"
+        align="center"
+        justify="space-between"
+        gap="2"
+        px="3"
+      >
       {/* Left: Brand & Project Switcher */}
       <HStack gap="2" minW="0">
         <HStack gap="2" flexShrink={0}>
@@ -164,7 +182,7 @@ export const TopBar: React.FC = () => {
 
         {/* Save Status Badge */}
         <Badge
-          display={{ base: 'none', md: 'inline-flex' }}
+          display={{ base: 'none', xl: 'inline-flex' }}
           size="sm"
           variant="subtle"
           fullRounded
@@ -179,6 +197,24 @@ export const TopBar: React.FC = () => {
           {saveStatus === 'saved' ? '保存済' : saveStatus === 'saving' ? '保存中' : '保存エラー'}
         </Badge>
       </HStack>
+
+      {/* Center: Multi-View Switcher (Desktop) */}
+      <Box display={{ base: 'none', md: 'block' }} flexShrink={0}>
+        <SegmentedControl.Root
+          size="sm"
+          value={viewMode}
+          onChange={(v) => setViewMode(v as ViewMode)}
+        >
+          {VIEW_TABS.map((tab) => (
+            <SegmentedControl.Item key={tab.value} value={tab.value} px="2.5">
+              <HStack gap="1">
+                {tab.icon}
+                <Text fontSize="xs">{tab.label}</Text>
+              </HStack>
+            </SegmentedControl.Item>
+          ))}
+        </SegmentedControl.Root>
+      </Box>
 
       {/* Right: Actions */}
       <HStack gap="1">
@@ -295,6 +331,30 @@ export const TopBar: React.FC = () => {
           />
         </Tooltip>
       </HStack>
-    </Flex>
+      </Flex>
+
+      {/* Mobile Multi-View Switcher Strip */}
+      <Box
+        display={{ base: 'block', md: 'none' }}
+        px="2.5"
+        pb="1.5"
+      >
+        <SegmentedControl.Root
+          w="full"
+          size="sm"
+          value={viewMode}
+          onChange={(v) => setViewMode(v as ViewMode)}
+        >
+          {VIEW_TABS.map((tab) => (
+            <SegmentedControl.Item key={tab.value} value={tab.value} flex="1" px="1">
+              <HStack gap="1" justify="center">
+                {tab.icon}
+                <Text fontSize="11px">{tab.label}</Text>
+              </HStack>
+            </SegmentedControl.Item>
+          ))}
+        </SegmentedControl.Root>
+      </Box>
+    </Box>
   );
 };
