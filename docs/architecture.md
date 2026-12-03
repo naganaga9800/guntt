@@ -1,42 +1,49 @@
-# Guntt アーキテクチャ・実装設計書
+# Guntt アーキテクチャ設計書
 
-本ドキュメントは、実装済みのコードベースに基づく技術仕様・アーキテクチャ・アルゴリズム・データ設計をまとめたものです。
+本ドキュメントは、Guntt のシステムアーキテクチャ、レイヤー責務、UI 基盤、描画パフォーマンス最適化、およびテスト構成を定義します。
+
+> **関連設計ドキュメント**
+> - 全体目次・設計方針: [docs/README.md](./README.md)
+> - 機能要件・優先度（Must / Should / Out of Scope）: [docs/requirements.md](./requirements.md)
+> - データモデル詳細（拡張余地含む）: [docs/data-model.md](./data-model.md)
+> - コア機能詳細設計（Must Have）: [docs/core-features.md](./core-features.md)
+> - 拡張機能設計（Should Have）: [docs/extended-features.md](./extended-features.md)
 
 ---
 
 ## 1. 全体アーキテクチャ
 
-UI 層、状態管理層、純粋なドメインエンジン層、永続化・入出力層の 4 レイヤーに分離しています。ドメインエンジン層は React やブラウザ API に依存しない純粋関数で構成されており、Vitest による高速な単体テストが可能です。
+UI 層、状態管理層、純粋なドメインエンジン層、永続化・入出力層の 4 レイヤーに分離しています。ドメインエンジン層は React やブラウザ API に依存しない純粋関数で構成し、Vitest による高速な単体テストと将来のマルチビュー（ガント / カンバン / 集計 / カレンダー）での共通利用を実現します。
 
 ```mermaid
 flowchart TD
     UI["UI 層 (React 19 + Yamada UI v2)"]
-    WBS["WbsTable (インライン編集 / 行D&D / 仮想スクロール)"]
-    Timeline["GanttTimeline (HTMLバー + SVG依存線 / Pointer操作)"]
-    Inspector["TaskInspectorDrawer / Modals"]
+    Gantt["GanttView (WbsTable + GanttTimeline + イナズマ線SVG)"]
+    FutureViews["マルチビュー拡張層 [Should] (Kanban / Summary / Calendar / Workload)"]
+    Panels["TaskInspectorDrawer / Modals / Toolbar"]
 
     Store["状態管理層 (Zustand + Immer)"]
     ProjStore["projectStore (データ本体 / Undo-Redo / 自動保存)"]
-    UiStore["uiStore (ズーム / 選択 / フィルタ / テーマ)"]
+    UiStore["uiStore (ズーム / 選択 / フィルタ / グルーピング / 色分け)"]
 
     Domain["ドメインエンジン層 (Pure TypeScript)"]
-    DateCal["dateUtils / calendar (日付・祝日・稼働日)"]
-    WbsEngine["wbs (ツリー構築 / 集計 / フィルタ)"]
-    Scheduler["scheduler (依存連動 / 循環検出 / 違反検知)"]
-    CPM["criticalPath (CPM 計算)"]
+    DateCal["dateUtils / calendar (日付・祝日・特別休業・個別休暇)"]
+    WbsEngine["wbs / filter / grouping (階層・集計・カスタムスキーマ)"]
+    Scheduler["scheduler / criticalPath (依存連動・予実・CPM)"]
+    ProgressLine["progressLine [Must拡張] / workload [Should拡張]"]
 
     IO["永続化・入出力層"]
     Dexie["db (IndexedDB / Dexie.js)"]
-    TextIO["jsonIO / csvIO"]
+    TextIO["jsonIO / csvIO / excelIO [Should拡張]"]
     SvgExport["exportRenderer (全域 SVG → PNG / PDF)"]
 
-    UI --> WBS
-    UI --> Timeline
-    UI --> Inspector
+    UI --> Gantt
+    UI --> FutureViews
+    UI --> Panels
 
-    WBS --> Store
-    Timeline --> Store
-    Inspector --> Store
+    Gantt --> Store
+    FutureViews --> Store
+    Panels --> Store
     Store --> ProjStore
     Store --> UiStore
 
@@ -45,16 +52,27 @@ flowchart TD
     Domain --> DateCal
     Domain --> WbsEngine
     Domain --> Scheduler
-    Domain --> CPM
+    Domain --> ProgressLine
 
     ProjStore --> Dexie
-    Inspector --> TextIO
-    Inspector --> SvgExport
+    Panels --> TextIO
+    Panels --> SvgExport
 ```
+
+### アーキテクチャ上の非目標（Out of Scope）
+[requirements.md](./requirements.md) の方針に従い、以下をアーキテクチャ設計の対象外として構成をシンプルに保ちます。
+- 外部ツール連携・Webhook・自動化ワークフロー基盤
+- リアルタイム共同編集（CRDT / WebSocket 同期）や一時 URL 共有
+- リッチテキスト・ドキュメントエディタ統合
+- AI 計画生成パイプライン
+- オフライン同期保証（ServiceWorker / 競合解決）および MS Project（MPP / XML）互換
+- サードパーティ向けプラグイン機構・公開スクリプト API
 
 ---
 
 ## 2. ディレクトリ構成とモジュール責務
+
+### 現行実装構成（`v0.2.2`）
 
 ```text
 src/
@@ -102,98 +120,65 @@ src/
 └── index.css                       # ビューポート・カスタムスクロールバー・印刷補助スタイル
 ```
 
----
+### 今後の追加予定モジュール（設計ロードマップ対応）
 
-## 3. データモデル & 永続化設計
-
-### エンティティ関連図
-
-```mermaid
-erDiagram
-    Project ||--o{ Task : contains
-    Project ||--o{ Dependency : contains
-    Project ||--o{ Member : has
-    Task ||--o{ Task : "parent-child"
-    Task ||--o{ Dependency : "from / to"
-    Task }o--o{ Member : assigned
-```
-
-### IndexedDB スキーマ（`src/persistence/db.ts`）
-
-データベース名: `GunttAppDB` (Dexie v1)
-
-| テーブル | インデックス定義 | 内容 |
-| :--- | :--- | :--- |
-| `projects` | `id, updatedAt` | プロジェクトメタ情報、`settings`、`members` |
-| `tasks` | `id, projectId, parentId, order` | 全プロジェクトのタスクレコード |
-| `dependencies` | `id, projectId, fromTaskId, toTaskId` | タスク間の依存関係（`FS` / `SS` / `FF` / `SF` + `lagDays`） |
-
-### 永続化戦略
-- **プロジェクトデータ**: `projectStore` の変更アクションごとに 250ms デバウンスし、Dexie トランザクションでプロジェクト単位に一貫保存します。
-- **UI 設定**: ズーム倍率、行密度、テーブル幅、各オーバーレイ表示状態は `localStorage` (`guntt_ui_prefs_v1`) に保存し、カラーモード（ライト/ダーク）は Yamada UI の `UIProvider` / `useColorMode` で管理します。
+| モジュールパス | 優先度 | 責務 |
+| :--- | :---: | :--- |
+| `src/domain/variance.ts` | 高 (M2) | 計画ベースライン vs 実績/予定の差異（Δ日）・オンタイム率・予実サマリー計算 |
+| `src/domain/progressLine.ts` | 高 (M4) | 任意基準日に対するイナズマ線折れ点座標・進み/遅れ日数算出 |
+| `src/domain/customFields.ts` | 高 (M5) | カスタム項目フィルタ評価・グルーピング行生成・動的色分け解決 |
+| `src/domain/workload.ts` | 中 (S1) | 担当者別・日次/週次の稼働キャパシティと割り当て負荷率計算 |
+| `src/persistence/excelIO.ts` | 中 (S2) | 動的 `import()` による `.xlsx` 列マッピング取込・書式付き Excel 工程表出力 |
+| `src/components/views/*` | 中 (S3) | `KanbanView` / `SummaryView` / `CalendarView` / `WorkloadPane` |
 
 ---
 
-## 4. コアアルゴリズム解説
+## 3. 永続化・状態管理設計
 
-### 4.1 タイムゾーン安全な日付演算 & 祝日計算
-- すべてのタスク日付は **`YYYY-MM-DD` 文字列（`ISODate`）** として保持し、計算時は `Math.floor(Date.UTC(y, m - 1, d) / 86_400_000)` の整数日インデックスへ変換します。これによりローカルタイムゾーンや夏時間による1日ズレを構造的に排除しています。
-- `calendar.ts` は現行の国民の祝日法に基づき、固定祝日・ハッピーマンデー・春分/秋分の日（1980〜2099年近似式）・振替休日・国民の休日をオフラインで年単位キャッシュ算出します。
-
-### 4.2 WBS 自動集計 & フィルタ時のコンテキスト維持（`src/domain/wbs.ts`）
-- 子タスクを 1 つ以上持つタスクは `effectiveType: 'summary'` として扱い、ボトムアップ走査で以下を自動計算します。
-  - `startDate` = 全子孫の最小開始日
-  - `endDate` = 全子孫の最大終了日
-  - `progress` = 子タスクの暦日数による加重平均（マイルストーン重み = 1）
-- 検索や担当者/ステータスフィルタ適用時は、条件に合致したタスクに加えて**そのすべての祖先タスクを `isAncestorOnly: true` として表示**し、文脈を失わないようにしています。
-
-### 4.3 依存関係カスケードスケジューリング（`src/domain/scheduler.ts`）
-- **循環検出 (`wouldCreateCycle`)**: 新規依存 `from -> to` 追加時、`to` から DFS で `from` へ到達可能なら循環と判定してブロックします。
-- **カスケード更新 (`cascadeSchedule`)**:
-  - 変更タスクとその祖先をシードとしてキューに積み、各依存種別（`FS` / `SS` / `FF` / `SF`）および `lagDays`・稼働日設定から後続タスクの必要開始日を算出します。
-  - 現在の開始日が制約より早い場合のみ後続タスクを押し出します（リーフは稼働日数を維持して再計算、サマリーが後続の場合は子孫リーフを一括シフト）。
-  - 無限ループ防止ガード付きで収束します。
-- **制約違反検知 (`findViolatedDependencyIds`)**: `autoSchedule: false` のとき、制約違反している依存関係 ID を抽出し、タイムライン上で警告点線表示します。
-
-### 4.4 クリティカルパス法（`src/domain/criticalPath.ts`）
-- リーフタスクと有効エッジで構成される DAG に対し、Kahn のアルゴリズムでトポロジカルソートを実施（計算量 $O(V + E)$）。
-- **フォワードパス**で最早開始/終了（`es` / `ef`）、**バックワードパス**で最遅開始/終了（`ls` / `lf`）を算出し、`slackDays = ls - es <= 0` のタスクおよびタイトな依存エッジをクリティカルパスとして特定します。
+- **データ本体 (`projectStore`)**:
+  - Zustand + Immer による不変状態更新。
+  - 最大 80 件の履歴スタックによる完全 Undo / Redo（一括シフト・削除・依存変更・設定変更を含む）。
+  - 変更から 250ms デバウンスして IndexedDB（`GunttAppDB`）へトランザクション保存。
+- **UI 状態 (`uiStore`)**:
+  - ズーム倍率、行密度、テーブル幅、表示トグル（基準線・イナズマ線・CP・依存線）、フィルタ・グルーピング・色分け設定を管理し、表示設定を `localStorage` (`guntt_ui_prefs_v1`) へ保存。
+  - ライト / ダーク切替は Yamada UI の `<UIProvider>` / `useColorMode()` で一元管理。
 
 ---
 
-## 5. UI / パフォーマンス設計
+## 4. UI / パフォーマンス・モバイル設計
 
-1. **HTML/CSS + SVG ハイブリッド描画**
-   - タスクバー・テーブルセルは HTML/CSS で描画し、テキスト鮮明度・アクセシビリティ・ホバー演出・インライン入力の操作性を最大化しています。
-   - 依存関係矢印（直交ルーティングパス＋矢印マーカー＋ヒット領域）とリンク作成プレビュー線は SVG レイヤーで描画しています。
+1. **Yamada UI v2 + HTML/SVG ハイブリッド描画**
+   - コンポーネント基盤は `@yamada-ui/react` v2 とセマンティックトークン（`bg`, `bg.subtle`, `fg`, `fg.muted`, `border` 等）で統一。
+   - タスクバー・テーブルセルは HTML/CSS で描画し、依存関係矢印・イナズマ線（M4）・リンク作成プレビュー線は SVG オーバーレイ層で描画します。
 2. **縦横仮想化 & スクロール同期**
-   - `WbsTable` と `GanttTimeline` はどちらも表示行範囲 + 上下オーバースキャン 8 行のみ DOM レンダリングします。
-   - `GanttTimeline` の日/週グリッド背景も横方向の可視範囲のみ描画します。
-   - 両ペインのヘッダー高（`52px`）、行高（標準 `38px` / コンパクト `30px`）、下部余白を完全一致させ、相互ループ防止フラグ付きで垂直スクロールを双方向同期しています。
-3. **Undo / Redo 履歴管理**
-   - `projectStore` が変更前スナップショット（`project`, `tasks`, `dependencies`）を最大 80 件の履歴スタックに保持し、一括シフト・削除・依存変更・設定変更まで一貫して元に戻せます。
-4. **モバイル / レスポンシブ & タッチ操作設計**
-   - `useIsMobile`（`max-width: 767px`）によりスマホ幅を検知し、画面下部のナビバーで `split`（左に幅 42% のコンパクトなタスク名列＋右にタイムライン）/ `list`（WBS 全画面）/ `timeline`（タイムライン全画面）の 3 モードを切り替えます。
-   - タスク詳細ドロワーはモバイル時に全画面シートへ自動切替し、`Toolbar` は「検索・絞り込みフィルタ」ボタンと「表示・スケジュール操作（クリティカルパス・依存線・自動連動・マイルストーン追加・行密度）」ボタンを分離して排他的に折りたたみ表示します。
-   - タッチ入力（`pointerType === 'touch'`）ではタイムラインバーの誤ドラッグを防止してスワイプスクロールを優先し、タップ選択＋詳細シートから安全に編集できます。`100dvh` と `viewport-fit=cover` によりモバイルブラウザの動的アドレスバーにも対応しています。
-   - 非 HTTPS（LAN / Tailscale IP）アクセスでも全フォーム submit やタスク作成が失敗しないよう、`src/domain/id.ts` に `crypto.getRandomValues` フォールバック付き `generateId()` と `safeDeepClone()` を集約しています。また日本語 IME 変換中（`isComposing`）の誤確定防止、狭幅フォームの `minW="0"` / `flexShrink={0}`、iOS 自動ズーム防止（16px 入力）および `maxH="90dvh"` モーダル設計を採用しています。
-   - 開発サーバーは `vite.config.ts` で `host: '0.0.0.0'` / `allowedHosts: true` を設定しており、LAN や Tailscale（IP / MagicDNS）経由での実機検証・利用が可能です。
+   - `WbsTable` と `GanttTimeline` は表示行範囲＋上下オーバースキャン 8 行のみ DOM レンダリング。
+   - `GanttTimeline` の日/週グリッド背景も横方向の可視範囲のみ描画。
+   - 両ペインのヘッダー高（`52px`）、行高（標準 `38px` / コンパクト `30px`）、下部余白を完全一致させ、相互ループ防止フラグ付きで垂直スクロールを双方向同期します。
+3. **モバイル / レスポンシブ & 非 HTTPS 互換設計**
+   - `useIsMobile`（`max-width: 767px`）によりスマホ幅を検知し、画面下部ナビバーで `split` / `list` / `timeline` の 3 モードを切り替えます。
+   - `Toolbar` では「検索・絞り込みフィルタ」ボタンと「表示・スケジュール操作」ボタンを分離して排他的に折りたたみ表示します。
+   - タッチ入力（`pointerType === 'touch'`）では横スワイプを優先し、バーの誤ドラッグを防止します。
+   - 非 HTTPS（LAN / Tailscale IP）でも全フォーム submit や ID 生成が確実に動作するよう、`src/domain/id.ts` の `generateId()` / `safeDeepClone()`、IME `isComposing` ガード、狭幅フォームの `minW="0"` / `flexShrink={0}`、iOS 自動ズーム防止（16px 入力）、`maxH="90dvh"` モーダルを徹底しています。
+   - 開発サーバーは `vite.config.ts` で `host: '0.0.0.0'` / `allowedHosts: true` を設定済です。
 
 ---
 
-## 6. インポート / エクスポート仕様
+## 5. インポート / エクスポート設計
 
 | 形式 | モジュール | 仕様 |
 | :--- | :--- | :--- |
-| **JSON** | `jsonIO.ts` | `schemaVersion: 1` 付きの完全バックアップ。インポート時は全 ID を再採番し、新規プロジェクトとして安全に取り込みます。 |
-| **CSV** | `csvIO.ts` | Excel 文字化け防止の BOM 付 UTF-8。列: `WBS, タスク名, 種別, 開始日, 終了日, 進捗率(%), 担当者, 先行タスク, メモ`。インポート時は WBS 番号のドット階層（例: `1.2.1`）から親子関係、先行タスク列（例: `1.1FS+1; 1.2SS`）から依存関係を自動復元します。 |
-| **PNG / SVG / PDF** | `exportRenderer.ts` | 画面の DOM キャプチャではなく、全期間・全表示行を 1 枚のベクター SVG として専用レンダリングします。これにより画面外にスクロールしている領域も見切れなく高解像度 PNG・ベクター SVG・A3 横向き最適化 PDF 印刷として出力できます。 |
+| **JSON** | `jsonIO.ts` | `schemaVersion: 1` 付きバックアップ。インポート時は全 ID を再採番し新規プロジェクトとして取込。 |
+| **CSV** | `csvIO.ts` | Excel 文字化け防止の BOM 付 UTF-8。WBS 番号から親子関係、先行タスク記法（例: `1.1FS+1`）から依存関係を復元。 |
+| **Excel (`.xlsx`)** | `excelIO.ts` `[Should]` | 動的ロードにより既存 Excel 工程表の列マッピング取込・書式＋ガント帯付き Excel 出力を提供（[extended-features.md §2](./extended-features.md#2-excel-との高い互換性)）。 |
+| **PNG / SVG / PDF** | `exportRenderer.ts` | 全期間・全表示行を専用ベクター SVG としてレンダリングし、見切れなしの高解像度 PNG / SVG / A3 横向き最適化 PDF 印刷として出力。 |
 
 ---
 
-## 7. テスト
+## 6. テスト方針
 
-Vitest により以下の自動テストを備えています（`npm test` で実行）。
+Vitest により純粋なドメインロジックおよび入出力パーサを自動検証します（`npm.cmd test`）。
 
-- [src/domain/domain.test.ts](../src/domain/domain.test.ts): 日付往復・うるう年、日本の祝日・振替休日、営業日計算、WBS 親集計・フィルタ時親維持、循環依存検出、自動スケジュール連動、制約違反検知、クリティカルパス算出、非 HTTPS フォールバック ID 生成・ディープクローン（11 テスト）
-- [src/persistence/io.test.ts](../src/persistence/io.test.ts): JSON 往復復元、CSV による WBS 階層および先行タスク依存関係の往復復元（2 テスト）
+- **現行テスト（13 テスト）**:
+  - [src/domain/domain.test.ts](../src/domain/domain.test.ts): 日付往復・うるう年、日本の祝日・振替休日、営業日計算、WBS 親集計・フィルタ時親維持、循環依存検出、自動スケジュール連動、制約違反検知、クリティカルパス算出、非 HTTPS フォールバック ID 生成・ディープクローン（11 テスト）
+  - [src/persistence/io.test.ts](../src/persistence/io.test.ts): JSON 往復復元、CSV による WBS 階層および先行タスク依存関係の往復復元（2 テスト）
+- **今後の追加テスト対象**: 特別休業日・振替稼働日・個別休暇の優先順位判定、予実差異算出、イナズマ線折れ点計算、カスタム項目フィルタ/グルーピング評価、負荷率算出。

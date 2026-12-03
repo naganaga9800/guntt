@@ -1,7 +1,7 @@
 # Guntt — モダン・ガントチャートアプリ
 
 **「スプレッドシートの編集速度」**と**「直感的なタイムライン操作」**を両立した、ブラウザ完結型のモダンなガントチャートアプリです。  
-インストールやバックエンド構築不要で、IndexedDB への自動保存によりオフラインでもすぐに利用できます。
+バックエンド構築不要で、ブラウザ内のローカル保存（IndexedDB）によりすぐに利用できます。
 
 ---
 
@@ -121,7 +121,12 @@ npm run preview
 
 ## ドキュメント
 
-アーキテクチャ、データモデル、スケジューリング／CPM アルゴリズム、入出力仕様および開発運用ルールの詳細は以下を参照してください。
+機能要件・優先度定義、データモデル、コア/拡張機能設計、アーキテクチャおよび開発運用ルールの詳細は以下を参照してください。
 
-- [アーキテクチャ・実装設計書 (`docs/architecture.md`)](./docs/architecture.md)
+- [設計ドキュメント一覧 (`docs/README.md`)](./docs/README.md)
+  - [機能要件・優先度定義・ロードマップ (`docs/requirements.md`)](./docs/requirements.md)
+  - [データモデル詳細設計書 (`docs/data-model.md`)](./docs/data-model.md)
+  - [コア機能詳細設計書 — 重要度：高 (`docs/core-features.md`)](./docs/core-features.md)
+  - [拡張機能設計書 — 重要度：中 (`docs/extended-features.md`)](./docs/extended-features.md)
+  - [アーキテクチャ設計書 (`docs/architecture.md`)](./docs/architecture.md)
 - [運用・開発規約 (`AGENTS.md`)](./AGENTS.md)
