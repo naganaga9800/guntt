@@ -129,15 +129,16 @@ export const TopBar: React.FC = () => {
             </Button>
           </Menu.Trigger>
           <Menu.Content minW="270px" zIndex={60}>
-            <Menu.Label fontSize="xs" color="fg.muted">
+            <Menu.Header fontSize="xs" fontWeight="semibold" color="fg.muted" px="2.5" py="1.5">
               プロジェクト切替 ({projects.length})
-            </Menu.Label>
+            </Menu.Header>
             <Box maxH="240px" overflowY="auto">
               {projects.map((p) => {
                 const isCurrent = p.id === currentProject?.id;
                 return (
                   <Menu.Item
                     key={p.id}
+                    value={p.id}
                     onClick={() => void switchProject(p.id)}
                     justifyContent="space-between"
                     bg={isCurrent ? 'indigo.subtle' : undefined}
@@ -159,6 +160,7 @@ export const TopBar: React.FC = () => {
                         colorScheme="red"
                         aria-label="プロジェクトを削除"
                         icon={<Trash2 size={13} />}
+                        onPointerDown={(e) => e.stopPropagation()}
                         onClick={(e) => void handleDeleteProject(e, p.id, p.name)}
                       />
                     )}
@@ -168,6 +170,7 @@ export const TopBar: React.FC = () => {
             </Box>
             <Menu.Separator />
             <Menu.Item
+              value="__new_project__"
               color="indigo.fg"
               fontWeight="medium"
               onClick={() => setActiveModal('newProject')}

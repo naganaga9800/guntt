@@ -37,6 +37,7 @@
 - UI は **[Yamada UI](https://github.com/yamada-ui/yamada-ui) (`@yamada-ui/react` v2)** + `lucide-react` で統一する（Tailwind CSS は使用しない）。
 - ルートは [src/main.tsx](./src/main.tsx) の `<UIProvider>` でラップし、ライト/ダーク切替は Yamada UI の `useColorMode` およびセマンティックトークン（`bg`, `bg.subtle`, `fg`, `fg.muted`, `border` 等）を使用する。
 - Yamada UI v2 の compound API（`Modal.Root`, `Drawer.Root`, `Menu.Root`, `Popover.Root`, `Tabs.Root`, `SegmentedControl.Root`, `NativeSelect.Root`, `Slider.Root` 等）とプロパティ名（例: `truncated`, `open`, `disabled`）に準拠する。
+  - **注意**: `Menu.Label` は内部で `useMenuGroupContext()`（strict）を参照するため、`Menu.Group` の内側以外で使うと実行時エラーで画面全体がクラッシュする。`Menu.Content` 直下の見出しには必ず `Menu.Header` を使用すること。
 
 ### 非 HTTPS（HTTP / Tailscale IP / LAN IP）互換性
 - スマホ等から `http://<IP>:5173` のような非セキュアコンテキストでアクセスしてもエラーにならないよう、**`crypto.randomUUID()` や `structuredClone()` を直接呼び出してはならない**。
@@ -73,3 +74,4 @@
 | `v0.2.2` | `AGENTS.md`・`README.md`・`docs/architecture.md` へ最新変更とドキュメント常時更新ルールを反映 |
 | `v0.3.0` | 重要度：高（Must Have）コア機能全実装（細かなカレンダー＆個別休暇、予実管理＆差異Δ、イナズマ線、カスタム項目/複合フィルタ/グルーピング/色分け/保存ビュー、列カスタマイズ・幅リサイズ・Enter連続入力・TSVコピー＆ペースト） |
 | `v0.4.0` | 重要度：中（Should Have / Phase E）拡張機能全実装（厳密営業日CPM・TF/FF分離・タスク制約、リソース負荷計算＆タイムライン同期ヒートマップ、マルチビュー即時切替：ガント/カンバン/集計/カレンダー、遅延ロードExcelJSによる書式付 `.xlsx` 出力＆3ステップ列マッピング取込ウィザード） |
+| `v0.4.1` | 左上プロジェクト切替メニュー開閉時のクラッシュ修正（`Menu.Label` → `Menu.Header` 変更・`AGENTS.md` へ再発防止規約を追記） |
