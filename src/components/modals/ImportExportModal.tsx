@@ -828,8 +828,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
                               </Box>
                               <NativeSelect.Root
                                 size="xs"
-                                w="140px"
-                                flexShrink={0}
+                                rootProps={{ w: '140px', flexShrink: 0 }}
                                 bg="bg"
                                 value={mapping[field.key] !== null ? String(mapping[field.key]) : ''}
                                 onChange={(e) =>

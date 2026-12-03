@@ -206,7 +206,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ rows }) => {
         minH="0"
         overflowY="auto"
         templateColumns="repeat(7, minmax(0, 1fr))"
-        templateRows={scope === 'week' ? '1fr' : 'repeat(6, minmax(112px, 1fr))'}
+        templateRows={scope === 'week' ? '1fr' : 'repeat(6, minmax(120px, 1fr))'}
       >
         {days.map((iso) => {
           const [, m, d] = parseISOParts(iso);
@@ -236,7 +236,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ rows }) => {
                     : 'rgba(15,23,42,0.025)'
                   : undefined;
 
-          const maxShow = scope === 'week' ? 14 : 4;
+          const maxShow = scope === 'week' ? 14 : 3;
 
           return (
             <Flex

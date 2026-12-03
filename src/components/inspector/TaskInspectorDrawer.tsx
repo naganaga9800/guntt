@@ -38,6 +38,7 @@ import {
 import { formatVarianceDays } from '../../domain/variance';
 import { useProjectStore } from '../../store/projectStore';
 import { useUiStore } from '../../store/uiStore';
+import { useIsMobile } from '../../hooks/useIsMobile';
 
 interface TaskInspectorDrawerProps {
   allRows: ComputedTaskRow[];
@@ -63,6 +64,7 @@ export const TaskInspectorDrawer: React.FC<TaskInspectorDrawerProps> = ({ allRow
   const [newPredId, setNewPredId] = useState('');
   const [newPredType, setNewPredType] = useState<DependencyType>('FS');
   const [newPredLag, setNewPredLag] = useState(0);
+  const isMobile = useIsMobile();
 
   const row = inspectorTaskId ? allRows.find((r) => r.task.id === inspectorTaskId) : undefined;
   const isOpen = Boolean(row && currentProject);
@@ -103,7 +105,7 @@ export const TaskInspectorDrawer: React.FC<TaskInspectorDrawerProps> = ({ allRow
       open={isOpen}
       onClose={() => openInspector(null)}
       placement="inline-end"
-      size={{ base: 'full', md: 'md' }}
+      size={isMobile ? 'full' : 'md'}
       withCloseButton={false}
     >
       <Drawer.Content>
@@ -718,7 +720,7 @@ export const TaskInspectorDrawer: React.FC<TaskInspectorDrawerProps> = ({ allRow
                         </Text>
                         <NativeSelect.Root
                           size="xs"
-                          w="58px"
+                          rootProps={{ w: '58px', flexShrink: 0 }}
                           bg="bg"
                           fontFamily="mono"
                           value={dep.type}
@@ -763,8 +765,7 @@ export const TaskInspectorDrawer: React.FC<TaskInspectorDrawerProps> = ({ allRow
               <HStack gap="1.5">
                 <NativeSelect.Root
                   size="xs"
-                  flex="1"
-                  minW="0"
+                  rootProps={{ flex: '1', minW: '0' }}
                   value={newPredId}
                   onChange={(e) => setNewPredId(e.target.value)}
                 >
@@ -777,7 +778,7 @@ export const TaskInspectorDrawer: React.FC<TaskInspectorDrawerProps> = ({ allRow
                 </NativeSelect.Root>
                 <NativeSelect.Root
                   size="xs"
-                  w="62px"
+                  rootProps={{ w: '62px', flexShrink: 0 }}
                   fontFamily="mono"
                   value={newPredType}
                   onChange={(e) => setNewPredType(e.target.value as DependencyType)}

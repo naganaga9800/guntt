@@ -192,13 +192,19 @@ export const KanbanView: React.FC<KanbanViewProps> = ({ rows }) => {
         gap="2"
         flexWrap="wrap"
       >
-        <HStack gap="2">
-          <Text fontSize="xs" fontWeight="semibold" color="fg.muted">
+        <HStack gap="2" flexShrink={0}>
+          <Text
+            fontSize="xs"
+            fontWeight="semibold"
+            color="fg.muted"
+            whiteSpace="nowrap"
+            flexShrink={0}
+          >
             カンバン列の軸:
           </Text>
           <NativeSelect.Root
             size="xs"
-            w="180px"
+            rootProps={{ w: { base: '200px', sm: '240px' }, flexShrink: 0 }}
             bg="bg"
             value={laneAxis}
             onChange={(e) => setLaneAxis(e.target.value)}

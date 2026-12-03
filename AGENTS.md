@@ -35,9 +35,12 @@
 
 ### UI フレームワーク（Yamada UI v2）
 - UI は **[Yamada UI](https://github.com/yamada-ui/yamada-ui) (`@yamada-ui/react` v2)** + `lucide-react` で統一する（Tailwind CSS は使用しない）。
-- ルートは [src/main.tsx](./src/main.tsx) の `<UIProvider>` でラップし、ライト/ダーク切替は Yamada UI の `useColorMode` およびセマンティックトークン（`bg`, `bg.subtle`, `fg`, `fg.muted`, `border` 等）を使用する。
+- ルートは [src/main.tsx](./src/main.tsx) の `<UIProvider config={appConfig}>` でラップし、ライト/ダーク切替は Yamada UI の `useColorMode` およびセマンティックトークン（`bg`, `bg.subtle`, `fg`, `fg.muted`, `border` 等）を使用する。
+  - **注意（ブレークポイント方向）**: Yamada UI v2 の既定 `breakpoint.direction` は `'down'`（デスクトップファースト）のため、[src/main.tsx](./src/main.tsx) で必ず `extendConfig({ breakpoint: { direction: 'up' } })` を指定し、アプリ全体のモバイルファースト記法（`base`/`sm`/`md`/`lg`/`xl`）および `useIsMobile`（`767px` 境界 = `md: 48em`）と一致させること。
 - Yamada UI v2 の compound API（`Modal.Root`, `Drawer.Root`, `Menu.Root`, `Popover.Root`, `Tabs.Root`, `SegmentedControl.Root`, `NativeSelect.Root`, `Slider.Root` 等）とプロパティ名（例: `truncated`, `open`, `disabled`）に準拠する。
-  - **注意**: `Menu.Label` は内部で `useMenuGroupContext()`（strict）を参照するため、`Menu.Group` の内側以外で使うと実行時エラーで画面全体がクラッシュする。`Menu.Content` 直下の見出しには必ず `Menu.Header` を使用すること。
+  - **注意（Menu.Label）**: `Menu.Label` は内部で `useMenuGroupContext()`（strict）を参照するため、`Menu.Group` の内側以外で使うと実行時エラーで画面全体がクラッシュする。`Menu.Content` 直下の見出しには必ず `Menu.Header` を使用すること。
+  - **注意（NativeSelect.Root の幅指定）**: `NativeSelect.Root` のトップレベル `w`/`flex`/`flexShrink` は内側 `<select>` にしか渡らず、外側ラッパー `InputGroupRoot` が `width: 100%` のまま残って折り返し・矢印ズレを起こす。幅・flex 配置は必ず **`rootProps={{ w: ..., flex: ..., minW: ..., flexShrink: ... }}`** で指定すること。
+  - **注意（Drawer.Root の size prop）**: `Drawer.Root` のレシピ `size` prop はレスポンシブオブジェクト（`size={{ base: 'full', md: 'md' }}`）を展開しないため、`useIsMobile()` を用いてプリミティブ値（`size={isMobile ? 'full' : 'md'}`）を渡すこと。
 
 ### 非 HTTPS（HTTP / Tailscale IP / LAN IP）互換性
 - スマホ等から `http://<IP>:5173` のような非セキュアコンテキストでアクセスしてもエラーにならないよう、**`crypto.randomUUID()` や `structuredClone()` を直接呼び出してはならない**。
@@ -75,3 +78,4 @@
 | `v0.3.0` | 重要度：高（Must Have）コア機能全実装（細かなカレンダー＆個別休暇、予実管理＆差異Δ、イナズマ線、カスタム項目/複合フィルタ/グルーピング/色分け/保存ビュー、列カスタマイズ・幅リサイズ・Enter連続入力・TSVコピー＆ペースト） |
 | `v0.4.0` | 重要度：中（Should Have / Phase E）拡張機能全実装（厳密営業日CPM・TF/FF分離・タスク制約、リソース負荷計算＆タイムライン同期ヒートマップ、マルチビュー即時切替：ガント/カンバン/集計/カレンダー、遅延ロードExcelJSによる書式付 `.xlsx` 出力＆3ステップ列マッピング取込ウィザード） |
 | `v0.4.1` | 左上プロジェクト切替メニュー開閉時のクラッシュ修正（`Menu.Label` → `Menu.Header` 変更・`AGENTS.md` へ再発防止規約を追記） |
+| `v0.4.2` | ブラウザ E2E テストによる UI 不具合一括修正（Yamada UI ブレークポイント `direction: 'up'` 設定、全 `NativeSelect.Root` の `rootProps` 幅/矢印修正、`TaskInspectorDrawer` の `size` レスポンシブ修正、カンバン/カレンダー UI 改善） |

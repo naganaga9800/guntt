@@ -626,7 +626,7 @@ export const Toolbar: React.FC = () => {
           <NativeSelect.Root
             size="xs"
             bg="bg"
-            w="130px"
+            rootProps={{ w: '130px', flexShrink: 0 }}
             value={filter.assigneeId}
             onChange={(e) => setFilter({ assigneeId: e.target.value })}
           >
@@ -642,7 +642,7 @@ export const Toolbar: React.FC = () => {
           <NativeSelect.Root
             size="xs"
             bg="bg"
-            w="120px"
+            rootProps={{ w: '120px', flexShrink: 0 }}
             value={filter.status}
             onChange={(e) => setFilter({ status: e.target.value as StatusFilter })}
           >
@@ -1076,8 +1076,7 @@ const CustomFilterRuleRow: React.FC<{
     <HStack gap="1" align="center">
       <NativeSelect.Root
         size="xs"
-        w="92px"
-        flexShrink={0}
+        rootProps={{ w: '92px', flexShrink: 0 }}
         bg="bg"
         value={rule.fieldId}
         onChange={(e) => {
@@ -1100,8 +1099,7 @@ const CustomFilterRuleRow: React.FC<{
 
       <NativeSelect.Root
         size="xs"
-        w="84px"
-        flexShrink={0}
+        rootProps={{ w: '84px', flexShrink: 0 }}
         bg="bg"
         value={rule.operator}
         onChange={(e) => onUpdate({ operator: e.target.value as FilterOperator })}
@@ -1117,8 +1115,7 @@ const CustomFilterRuleRow: React.FC<{
         def?.type === 'select' || def?.type === 'multi_select' ? (
           <NativeSelect.Root
             size="xs"
-            flex="1"
-            minW="0"
+            rootProps={{ flex: '1', minW: '0' }}
             bg="bg"
             value={String(rule.value ?? '')}
             onChange={(e) => onUpdate({ value: e.target.value })}
@@ -1133,8 +1130,7 @@ const CustomFilterRuleRow: React.FC<{
         ) : def?.type === 'checkbox' ? (
           <NativeSelect.Root
             size="xs"
-            flex="1"
-            minW="0"
+            rootProps={{ flex: '1', minW: '0' }}
             bg="bg"
             value={rule.value === true || rule.value === 'true' ? 'true' : 'false'}
             onChange={(e) => onUpdate({ value: e.target.value === 'true' })}
