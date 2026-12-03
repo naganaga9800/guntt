@@ -11,6 +11,7 @@ import type {
   ISODate,
   SavedView,
   ToastItem,
+  ViewMode,
   ZoomLevel,
 } from '../domain/types';
 
@@ -21,11 +22,13 @@ interface UiPrefs {
   density: Density;
   tableWidth: number;
   zoomLevel: ZoomLevel;
+  viewMode: ViewMode;
   showCriticalPath: boolean;
   showDependencies: boolean;
   showTodayLine: boolean;
   showBaseline: boolean;
   showProgressLine: boolean;
+  showWorkload: boolean;
   hiddenColumns: FixedWbsColumnKey[];
   columnWidths: Record<string, number>;
 }
@@ -69,6 +72,7 @@ const DEFAULT_HIDDEN_COLUMNS: FixedWbsColumnKey[] = [
 
 interface UiState {
   zoomLevel: ZoomLevel;
+  viewMode: ViewMode;
   density: Density;
   tableWidth: number;
   mobileView: MobileViewMode;
@@ -77,6 +81,7 @@ interface UiState {
   showTodayLine: boolean;
   showBaseline: boolean;
   showProgressLine: boolean;
+  showWorkload: boolean;
   progressLineDate: ISODate | null; // null は「今日」
   groupBy: GroupByOption;
   colorBy: ColorByOption;
@@ -95,6 +100,7 @@ interface UiState {
 
   setZoomLevel: (zoom: ZoomLevel) => void;
   stepZoom: (direction: 'in' | 'out') => void;
+  setViewMode: (mode: ViewMode) => void;
   setDensity: (density: Density) => void;
   setTableWidth: (width: number) => void;
   setMobileView: (view: MobileViewMode) => void;
@@ -103,6 +109,7 @@ interface UiState {
   toggleTodayLine: () => void;
   toggleBaseline: () => void;
   toggleProgressLine: () => void;
+  toggleWorkload: () => void;
   setProgressLineDate: (date: ISODate | null) => void;
   setGroupBy: (groupBy: GroupByOption) => void;
   setColorBy: (colorBy: ColorByOption) => void;
@@ -137,11 +144,13 @@ function persistCurrentPrefs(state: UiState) {
     density: state.density,
     tableWidth: state.tableWidth,
     zoomLevel: state.zoomLevel,
+    viewMode: state.viewMode,
     showCriticalPath: state.showCriticalPath,
     showDependencies: state.showDependencies,
     showTodayLine: state.showTodayLine,
     showBaseline: state.showBaseline,
     showProgressLine: state.showProgressLine,
+    showWorkload: state.showWorkload,
     hiddenColumns: state.hiddenColumns,
     columnWidths: state.columnWidths,
   });
@@ -149,6 +158,7 @@ function persistCurrentPrefs(state: UiState) {
 
 export const useUiStore = create<UiState>((set, get) => ({
   zoomLevel: initialPrefs.zoomLevel ?? 'day',
+  viewMode: initialPrefs.viewMode ?? 'gantt',
   density: initialPrefs.density ?? 'comfortable',
   tableWidth: initialPrefs.tableWidth ?? 580,
   mobileView: 'split',
@@ -157,6 +167,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   showTodayLine: initialPrefs.showTodayLine ?? true,
   showBaseline: initialPrefs.showBaseline ?? true,
   showProgressLine: initialPrefs.showProgressLine ?? false,
+  showWorkload: initialPrefs.showWorkload ?? false,
   progressLineDate: null,
   groupBy: { kind: 'wbs' },
   colorBy: { kind: 'task' },
@@ -189,6 +200,11 @@ export const useUiStore = create<UiState>((set, get) => ({
       set({ zoomLevel: ZOOM_ORDER[nextIdx] });
       persistCurrentPrefs(get());
     }
+  },
+
+  setViewMode: (viewMode) => {
+    set({ viewMode });
+    persistCurrentPrefs(get());
   },
 
   setDensity: (density) => {
@@ -229,6 +245,11 @@ export const useUiStore = create<UiState>((set, get) => ({
     persistCurrentPrefs(get());
   },
 
+  toggleWorkload: () => {
+    set((s) => ({ showWorkload: !s.showWorkload }));
+    persistCurrentPrefs(get());
+  },
+
   setProgressLineDate: (progressLineDate) => set({ progressLineDate }),
 
   setGroupBy: (groupBy) => set({ groupBy }),
@@ -257,6 +278,7 @@ export const useUiStore = create<UiState>((set, get) => ({
 
   applySavedView: (view) => {
     set((s) => ({
+      viewMode: view.viewMode ?? s.viewMode,
       groupBy: view.groupBy,
       colorBy: view.colorBy,
       showProgressLine: view.showProgressLine,

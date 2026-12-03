@@ -41,6 +41,12 @@ import { computeProgressLine } from '../../domain/progressLine';
 import { useProjectStore } from '../../store/projectStore';
 import { useUiStore } from '../../store/uiStore';
 
+export interface TimelineMetrics {
+  startDayIdx: number;
+  totalDays: number;
+  dayWidth: number;
+}
+
 interface GanttTimelineProps {
   rows: DisplayRow[];
   dependencies: Dependency[];
@@ -50,6 +56,8 @@ interface GanttTimelineProps {
   rowHeight: number;
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
   onScroll: () => void;
+  onHorizontalScroll?: (scrollLeft: number) => void;
+  onTimelineMetricsChange?: (metrics: TimelineMetrics) => void;
   scrollTop: number;
   viewportHeight: number;
 }
@@ -98,6 +106,8 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
   rowHeight,
   scrollContainerRef,
   onScroll,
+  onHorizontalScroll,
+  onTimelineMetricsChange,
   scrollTop,
   viewportHeight,
 }) => {
@@ -163,6 +173,10 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
 
   const totalWidth = totalDays * dayWidth;
   const bodyHeight = Math.max(viewportHeight - 52, rows.length * rowHeight + rowHeight + 96);
+
+  useEffect(() => {
+    onTimelineMetricsChange?.({ startDayIdx, totalDays, dayWidth });
+  }, [startDayIdx, totalDays, dayWidth, onTimelineMetricsChange]);
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -699,7 +713,9 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
       <Box
         ref={scrollContainerRef}
         onScroll={(e) => {
-          setScrollLeft((e.currentTarget as HTMLDivElement).scrollLeft);
+          const left = (e.currentTarget as HTMLDivElement).scrollLeft;
+          setScrollLeft(left);
+          onHorizontalScroll?.(left);
           onScroll();
         }}
         onWheel={handleWheel}

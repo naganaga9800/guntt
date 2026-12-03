@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Button,
@@ -10,7 +10,7 @@ import {
 } from '@yamada-ui/react';
 import { Columns2, GanttChart, List, SlidersHorizontal } from 'lucide-react';
 import { DEFAULT_PROJECT_SETTINGS } from './domain/types';
-import { todayISODate } from './domain/dateUtils';
+import { todayISODate, toDayIndex } from './domain/dateUtils';
 import { buildComputedRows } from './domain/wbs';
 import { calculateCriticalPath } from './domain/criticalPath';
 import { findViolatedDependencyIds } from './domain/scheduler';
@@ -26,7 +26,8 @@ import { Toolbar } from './components/layout/Toolbar';
 import { StatusBar } from './components/layout/StatusBar';
 import { ToastContainer } from './components/layout/ToastContainer';
 import { WbsTable } from './components/wbs/WbsTable';
-import { GanttTimeline } from './components/timeline/GanttTimeline';
+import { GanttTimeline, type TimelineMetrics } from './components/timeline/GanttTimeline';
+import { WorkloadPane } from './components/views/WorkloadPane';
 import { TaskInspectorDrawer } from './components/inspector/TaskInspectorDrawer';
 import { ProjectSettingsModal } from './components/modals/ProjectSettingsModal';
 import { ImportExportModal } from './components/modals/ImportExportModal';
@@ -46,6 +47,7 @@ export function App() {
   const filter = useUiStore((s) => s.filter);
   const groupBy = useUiStore((s) => s.groupBy);
   const colorBy = useUiStore((s) => s.colorBy);
+  const showWorkload = useUiStore((s) => s.showWorkload);
   const tableWidth = useUiStore((s) => s.tableWidth);
   const setTableWidth = useUiStore((s) => s.setTableWidth);
   const mobileView = useUiStore((s) => s.mobileView);
@@ -57,12 +59,51 @@ export function App() {
 
   const wbsScrollRef = useRef<HTMLDivElement>(null);
   const timelineScrollRef = useRef<HTMLDivElement>(null);
+  const workloadScrollRef = useRef<HTMLDivElement>(null);
   const mainAreaRef = useRef<HTMLDivElement>(null);
   const syncingSourceRef = useRef<'wbs' | 'timeline' | null>(null);
+  const syncingHorizRef = useRef<'timeline' | 'workload' | null>(null);
 
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(700);
   const [isResizingSplit, setIsResizingSplit] = useState(false);
+  const [timelineMetrics, setTimelineMetrics] = useState<TimelineMetrics>(() => ({
+    startDayIdx: toDayIndex(todayISODate()) - 21,
+    totalDays: 120,
+    dayWidth: 36,
+  }));
+
+  const handleTimelineMetricsChange = useCallback((m: TimelineMetrics) => {
+    setTimelineMetrics((prev) =>
+      prev.startDayIdx === m.startDayIdx &&
+      prev.totalDays === m.totalDays &&
+      prev.dayWidth === m.dayWidth
+        ? prev
+        : m
+    );
+  }, []);
+
+  const handleTimelineHorizontalScroll = useCallback((scrollLeft: number) => {
+    const wl = workloadScrollRef.current;
+    if (!wl) return;
+    if (syncingHorizRef.current === 'workload') {
+      syncingHorizRef.current = null;
+      return;
+    }
+    syncingHorizRef.current = 'timeline';
+    wl.scrollLeft = scrollLeft;
+  }, []);
+
+  const handleWorkloadHorizontalScroll = useCallback((scrollLeft: number) => {
+    const tl = timelineScrollRef.current;
+    if (!tl) return;
+    if (syncingHorizRef.current === 'timeline') {
+      syncingHorizRef.current = null;
+      return;
+    }
+    syncingHorizRef.current = 'workload';
+    tl.scrollLeft = scrollLeft;
+  }, []);
 
   useEffect(() => {
     void init();
@@ -300,11 +341,30 @@ export function App() {
             rowHeight={rowHeight}
             scrollContainerRef={timelineScrollRef}
             onScroll={handleTimelineScroll}
+            onHorizontalScroll={handleTimelineHorizontalScroll}
+            onTimelineMetricsChange={handleTimelineMetricsChange}
             scrollTop={scrollTop}
             viewportHeight={viewportHeight}
           />
         )}
       </Flex>
+
+      {/* Collapsible Resource Workload Heatmap Pane (S1) */}
+      {showWorkload && (
+        <WorkloadPane
+          tasks={tasks}
+          members={currentProject?.members ?? []}
+          settings={settings}
+          calendar={currentProject?.calendar}
+          startDayIdx={timelineMetrics.startDayIdx}
+          totalDays={timelineMetrics.totalDays}
+          dayWidth={timelineMetrics.dayWidth}
+          leftPaneWidth={isMobile ? (isMobileSplit ? 140 : 160) : tableWidth + 6}
+          showLeftPane={!isMobile || mobileView !== 'timeline'}
+          scrollContainerRef={workloadScrollRef}
+          onHorizontalScroll={handleWorkloadHorizontalScroll}
+        />
+      )}
 
       {/* Desktop StatusBar */}
       <Box display={{ base: 'none', md: 'block' }}>

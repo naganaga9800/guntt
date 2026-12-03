@@ -17,6 +17,7 @@ import {
   VStack,
 } from '@yamada-ui/react';
 import {
+  Activity,
   ArrowLeft,
   ArrowRight,
   Bookmark,
@@ -112,6 +113,8 @@ export const Toolbar: React.FC = () => {
   const showBaseline = useUiStore((s) => s.showBaseline);
   const showProgressLine = useUiStore((s) => s.showProgressLine);
   const toggleProgressLine = useUiStore((s) => s.toggleProgressLine);
+  const showWorkload = useUiStore((s) => s.showWorkload);
+  const toggleWorkload = useUiStore((s) => s.toggleWorkload);
   const progressLineDate = useUiStore((s) => s.progressLineDate);
   const setProgressLineDate = useUiStore((s) => s.setProgressLineDate);
   const groupBy = useUiStore((s) => s.groupBy);
@@ -762,6 +765,19 @@ export const Toolbar: React.FC = () => {
               />
             )}
 
+            <Tooltip content="リソース・負荷ヒートマップを表示 (S1)">
+              <Button
+                size="xs"
+                variant={showWorkload ? 'subtle' : 'outline'}
+                colorScheme={showWorkload ? 'indigo' : undefined}
+                bg={showWorkload ? undefined : 'bg'}
+                startIcon={<Activity size={13} />}
+                onClick={toggleWorkload}
+              >
+                <Text display={{ base: 'none', xl: 'inline' }}>負荷</Text>
+              </Button>
+            </Tooltip>
+
             <Tooltip content="クリティカルパス強調表示">
               <Button
                 size="xs"
@@ -933,6 +949,16 @@ export const Toolbar: React.FC = () => {
                 onClick={toggleProgressLine}
               >
                 イナズマ線
+              </Button>
+              <Button
+                size="xs"
+                variant={showWorkload ? 'subtle' : 'outline'}
+                colorScheme={showWorkload ? 'indigo' : undefined}
+                bg={showWorkload ? undefined : 'bg'}
+                startIcon={<Activity size={13} />}
+                onClick={toggleWorkload}
+              >
+                リソース負荷
               </Button>
               <Button
                 size="xs"

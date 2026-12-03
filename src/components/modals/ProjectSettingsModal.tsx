@@ -517,6 +517,42 @@ export const ProjectSettingsModal: React.FC = () => {
                               value={m.name}
                               onChange={(e) => updateMember(m.id, { name: e.target.value })}
                             />
+                            <Input
+                              size="xs"
+                              w="90px"
+                              flexShrink={0}
+                              bg="bg.subtle"
+                              fontSize={{ base: 'md', sm: 'xs' }}
+                              placeholder="役割..."
+                              value={m.role ?? ''}
+                              onChange={(e) =>
+                                updateMember(m.id, { role: e.target.value || undefined })
+                              }
+                            />
+                            <HStack gap="0.5" flexShrink={0} title="1日の稼働キャパシティ（時間）">
+                              <Input
+                                type="number"
+                                min={1}
+                                max={24}
+                                step={0.5}
+                                size="xs"
+                                w="52px"
+                                bg="bg.subtle"
+                                fontFamily="mono"
+                                textAlign="right"
+                                fontSize={{ base: 'md', sm: 'xs' }}
+                                value={m.dailyCapacityHours ?? 8}
+                                onChange={(e) => {
+                                  const v = Number(e.target.value);
+                                  if (Number.isFinite(v) && v > 0) {
+                                    updateMember(m.id, { dailyCapacityHours: v });
+                                  }
+                                }}
+                              />
+                              <Text fontSize="10px" color="fg.muted">
+                                h/日
+                              </Text>
+                            </HStack>
                             <IconButton
                               size="xs"
                               variant="ghost"

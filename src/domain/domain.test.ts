@@ -24,6 +24,7 @@ import {
   matchesCustomFilterRules,
 } from './customFields';
 import { parseTsvToTaskInputs, tasksToTsv } from './tsvIO';
+import { computeProjectWorkloads } from './workload';
 import { generateId, safeDeepClone } from './id';
 import {
   DEFAULT_PROJECT_SETTINGS,
@@ -816,5 +817,92 @@ describe('advanced scheduling engine: strict CPM, TF/FF & constraints (S4)', () 
     expect(cpm.projectDurationDays).toBe(8); // 5営業日 + 3営業日
     expect(cpm.taskInfo.get('t2')!.constraintViolated).toBe(true);
     expect(cpm.taskInfo.get('t2')!.totalFloatDays).toBeLessThan(0);
+  });
+});
+
+describe('resource & workload management (S1)', () => {
+  it('computes daily capacity, plannedHours, allocationPercent, overload, and leave conflicts', () => {
+    const members: Member[] = [
+      {
+        id: 'm1',
+        name: '田中',
+        color: '#4f46e5',
+        dailyCapacityHours: 8,
+        leaves: [{ id: 'lv1', startDate: '2026-06-03', endDate: '2026-06-03', label: '有給' }],
+      },
+    ];
+    const tasks: Task[] = [
+      {
+        id: 'w1',
+        projectId: 'p',
+        parentId: null,
+        order: 0,
+        type: 'task',
+        title: 'API設計',
+        startDate: '2026-06-01', // 月
+        endDate: '2026-06-02', // 火 (2営業日)
+        progress: 0,
+        assigneeIds: ['m1'],
+        notes: '',
+        collapsed: false,
+        allocations: [{ memberId: 'm1', plannedHours: 12 }], // 6h/日
+      },
+      {
+        id: 'w2',
+        projectId: 'p',
+        parentId: null,
+        order: 1,
+        type: 'task',
+        title: 'レビュー対応',
+        startDate: '2026-06-02', // 火 (w1 と重複 -> 6h + 4h = 10h > 8h 過負荷!)
+        endDate: '2026-06-02',
+        progress: 0,
+        assigneeIds: ['m1'],
+        notes: '',
+        collapsed: false,
+        allocations: [{ memberId: 'm1', allocationPercent: 50 }], // 4h/日
+      },
+      {
+        id: 'w3',
+        projectId: 'p',
+        parentId: null,
+        order: 2,
+        type: 'task',
+        title: '休暇日固定作業',
+        startDate: '2026-06-03', // 水 (m1 の有給日にピン留め配置 -> leave_conflict!)
+        endDate: '2026-06-03',
+        progress: 0,
+        assigneeIds: ['m1'],
+        notes: '',
+        collapsed: false,
+        pinned: true,
+        estimatedHours: 4,
+      },
+    ];
+
+    const summary = computeProjectWorkloads(
+      tasks,
+      members,
+      DEFAULT_PROJECT_SETTINGS,
+      undefined,
+      toDayIndex('2026-06-01'),
+      toDayIndex('2026-06-03')
+    );
+
+    expect(summary.rows).toHaveLength(1);
+    const row = summary.rows[0];
+    // 6/1: 6h / 8h (75% -> ok)
+    expect(row.days[0].allocatedHours).toBe(6);
+    expect(row.days[0].status).toBe('ok');
+    // 6/2: 6h + 4h = 10h / 8h (125% -> overloaded)
+    expect(row.days[1].allocatedHours).toBe(10);
+    expect(row.days[1].status).toBe('overloaded');
+    // 6/3: 有給日に 4h 割当 -> leave_conflict
+    expect(row.days[2].capacityHours).toBe(0);
+    expect(row.days[2].allocatedHours).toBe(4);
+    expect(row.days[2].status).toBe('leave_conflict');
+    expect(row.overloadedDays).toBe(2);
+    expect(row.leaveConflictDays).toBe(1);
+    expect(summary.overloadedMemberCount).toBe(1);
   });
 });
