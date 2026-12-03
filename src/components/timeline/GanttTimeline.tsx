@@ -18,9 +18,11 @@ import type {
   ComputedTaskRow,
   Dependency,
   DependencyType,
+  DisplayRow,
   Member,
   ZoomLevel,
 } from '../../domain/types';
+import type { ColorLegendItem } from '../../domain/customFields';
 import {
   addDaysISO,
   countWorkingDays,
@@ -40,10 +42,11 @@ import { useProjectStore } from '../../store/projectStore';
 import { useUiStore } from '../../store/uiStore';
 
 interface GanttTimelineProps {
-  rows: ComputedTaskRow[];
+  rows: DisplayRow[];
   dependencies: Dependency[];
   criticalDependencyIds: Set<string>;
   violatedDependencyIds: Set<string>;
+  colorLegend?: ColorLegendItem[];
   rowHeight: number;
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
   onScroll: () => void;
@@ -91,6 +94,7 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
   dependencies,
   criticalDependencyIds,
   violatedDependencyIds,
+  colorLegend = [],
   rowHeight,
   scrollContainerRef,
   onScroll,
@@ -146,6 +150,7 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
     let minIdx = todayIdx - 21;
     let maxIdx = todayIdx + 90;
     for (const row of rows) {
+      if (row.rowKind === 'group') continue;
       const s = toDayIndex(row.startDate);
       const e = toDayIndex(row.endDate);
       if (s - 21 < minIdx) minIdx = s - 21;
@@ -421,6 +426,7 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
     >();
 
     rows.forEach((row, idx) => {
+      if (row.rowKind === 'group') return;
       let s = row.startDate;
       let e = row.endDate;
       let prog = row.progress;
@@ -492,7 +498,7 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
         let hoverTaskId: string | null = null;
         let hoverSide: 'start' | 'end' = 'start';
 
-        if (hoveredRow && hoveredRow.task.id !== dragState.fromTaskId) {
+        if (hoveredRow && hoveredRow.rowKind !== 'group' && hoveredRow.task.id !== dragState.fromTaskId) {
           const layout = barLayoutMap.get(hoveredRow.task.id);
           if (layout && x >= layout.left - 24 && x <= layout.right + 24) {
             hoverTaskId = hoveredRow.task.id;
@@ -891,6 +897,21 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
             <Box position="absolute" inset="0" pointerEvents="none">
               {rows.slice(startRowIdx, endRowIdx).map((row, idx) => {
                 const absIdx = startRowIdx + idx;
+                if (row.rowKind === 'group') {
+                  return (
+                    <Box
+                      key={`row-bg-grp-${row.groupKey}`}
+                      position="absolute"
+                      left="0"
+                      right="0"
+                      top={`${absIdx * rowHeight}px`}
+                      h={`${rowHeight}px`}
+                      borderBottomWidth="1px"
+                      borderColor="border"
+                      bg="bg.subtle"
+                    />
+                  );
+                }
                 const isSelected = selectedTaskIds.includes(row.task.id);
                 return (
                   <Box
@@ -1065,7 +1086,39 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
             )}
 
             {/* Task Bars Layer */}
-            {rows.slice(startRowIdx, endRowIdx).map((row) => {
+            {rows.slice(startRowIdx, endRowIdx).map((row, sliceIdx) => {
+              if (row.rowKind === 'group') {
+                if (!row.startDate || !row.endDate) return null;
+                const absIdx = startRowIdx + sliceIdx;
+                const gLeft = (toDayIndex(row.startDate) - startDayIdx) * dayWidth;
+                const gWidth = Math.max(
+                  dayWidth,
+                  (toDayIndex(row.endDate) - toDayIndex(row.startDate) + 1) * dayWidth
+                );
+                const gCy = absIdx * rowHeight + rowHeight / 2;
+                const gColor = row.color || '#4f46e5';
+                return (
+                  <Box
+                    key={`grp-bar-${row.groupKey}`}
+                    position="absolute"
+                    left={`${gLeft}px`}
+                    top={`${gCy - 4}px`}
+                    w={`${gWidth}px`}
+                    h="8px"
+                    rounded="full"
+                    zIndex={15}
+                    pointerEvents="none"
+                    style={{ backgroundColor: `${gColor}33` }}
+                  >
+                    <Box
+                      h="full"
+                      rounded="full"
+                      style={{ width: `${row.progress}%`, backgroundColor: gColor }}
+                    />
+                  </Box>
+                );
+              }
+
               const layout = barLayoutMap.get(row.task.id);
               if (!layout) return null;
 
@@ -1695,6 +1748,42 @@ export const GanttTimeline: React.FC<GanttTimelineProps> = ({
           </Box>
         </Box>
       </Box>
+
+      {/* Color-by Floating Legend */}
+      {colorLegend.length > 0 && (
+        <HStack
+          position="absolute"
+          top="60px"
+          right="12px"
+          zIndex={30}
+          px="2.5"
+          py="1"
+          rounded="full"
+          bg="bg.float"
+          borderWidth="1px"
+          borderColor="border"
+          shadow="sm"
+          gap="2.5"
+          flexWrap="wrap"
+          maxW="calc(100% - 24px)"
+          pointerEvents="none"
+        >
+          {colorLegend.map((item) => (
+            <HStack key={item.label} gap="1">
+              <Box
+                w="2"
+                h="2"
+                rounded="full"
+                flexShrink={0}
+                style={{ backgroundColor: item.color }}
+              />
+              <Text fontSize="10px" color="fg.emphasized">
+                {item.label}
+              </Text>
+            </HStack>
+          ))}
+        </HStack>
+      )}
 
       {/* Live Drag Tooltip */}
       {dragState && dragState.kind !== 'link' && (

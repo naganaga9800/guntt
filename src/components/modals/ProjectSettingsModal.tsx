@@ -16,8 +16,13 @@ import {
   Textarea,
   VStack,
 } from '@yamada-ui/react';
-import { CalendarOff, GitBranch, Plus, Trash2, X } from 'lucide-react';
-import { TASK_COLORS, type CalendarException } from '../../domain/types';
+import { CalendarOff, GitBranch, Plus, Tag, Trash2, X } from 'lucide-react';
+import {
+  TASK_COLORS,
+  type CalendarException,
+  type CustomFieldType,
+} from '../../domain/types';
+import { generateId } from '../../domain/id';
 import { todayISODate } from '../../domain/dateUtils';
 import { useProjectStore } from '../../store/projectStore';
 import { useUiStore } from '../../store/uiStore';
@@ -47,6 +52,9 @@ export const ProjectSettingsModal: React.FC = () => {
   const removeMember = useProjectStore((s) => s.removeMember);
   const addMemberLeave = useProjectStore((s) => s.addMemberLeave);
   const removeMemberLeave = useProjectStore((s) => s.removeMemberLeave);
+  const addCustomFieldDef = useProjectStore((s) => s.addCustomFieldDef);
+  const updateCustomFieldDef = useProjectStore((s) => s.updateCustomFieldDef);
+  const deleteCustomFieldDef = useProjectStore((s) => s.deleteCustomFieldDef);
   const saveBaseline = useProjectStore((s) => s.saveBaseline);
   const clearBaseline = useProjectStore((s) => s.clearBaseline);
 
@@ -69,11 +77,18 @@ export const ProjectSettingsModal: React.FC = () => {
   // ベースライン名称
   const [baselineLabel, setBaselineLabel] = useState('');
 
+  // カスタム項目追加フォーム
+  const [cfName, setCfName] = useState('');
+  const [cfType, setCfType] = useState<CustomFieldType>('select');
+  const [cfOptionsRaw, setCfOptionsRaw] = useState('');
+  const [cfUnit, setCfUnit] = useState('');
+
   const isOpen = activeModal === 'settings' && Boolean(currentProject);
   if (!isOpen || !currentProject) return null;
 
   const { settings } = currentProject;
   const exceptions = currentProject.calendar?.exceptions ?? [];
+  const customFieldDefs = currentProject.customFieldDefs ?? [];
   const activeLeaveMemberId = leaveMemberId || currentProject.members[0]?.id || '';
 
   const toggleWorkday = (day: number) => {
@@ -113,6 +128,38 @@ export const ProjectSettingsModal: React.FC = () => {
     }
   };
 
+  const handleAddCustomField = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cfName.trim()) return;
+    const isSelect = cfType === 'select' || cfType === 'multi_select';
+    const options = isSelect
+      ? cfOptionsRaw
+          .split(/[,、]/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((label, i) => ({
+            id: generateId('opt'),
+            label,
+            color: TASK_COLORS[i % TASK_COLORS.length],
+          }))
+      : undefined;
+
+    const created = addCustomFieldDef({
+      name: cfName.trim(),
+      type: cfType,
+      options,
+      unit: cfType === 'number' && cfUnit.trim() ? cfUnit.trim() : undefined,
+      visibleInTable: true,
+      columnWidth: 88,
+    });
+    if (created) {
+      setCfName('');
+      setCfOptionsRaw('');
+      setCfUnit('');
+      pushToast(`カスタム項目「${created.name}」を追加しました`, 'success', true);
+    }
+  };
+
   return (
     <Modal.Root
       open={isOpen}
@@ -136,6 +183,9 @@ export const ProjectSettingsModal: React.FC = () => {
               </Tabs.Tab>
               <Tabs.Tab index={2} fontSize="xs" fontWeight="semibold">
                 メンバー・休暇 ({currentProject.members.length})
+              </Tabs.Tab>
+              <Tabs.Tab index={3} fontSize="xs" fontWeight="semibold">
+                カスタム項目 ({customFieldDefs.length})
               </Tabs.Tab>
             </Tabs.List>
 
@@ -624,6 +674,181 @@ export const ProjectSettingsModal: React.FC = () => {
                       </VStack>
                     </Box>
                   )}
+                </VStack>
+              </Tabs.Panel>
+
+              {/* Tab 3: カスタム項目スキーマ (M5) */}
+              <Tabs.Panel index={3} p="0">
+                <VStack gap="5" align="stretch" fontSize="xs">
+                  <VStack gap="2" align="stretch">
+                    <Text fontSize="xs" fontWeight="bold" textTransform="uppercase" color="fg.muted">
+                      定義済みカスタム項目 ({customFieldDefs.length})
+                    </Text>
+
+                    {customFieldDefs.length === 0 ? (
+                      <Text color="fg.subtle" fontSize="11px">
+                        まだカスタム項目がありません。下のフォームから「優先度」「工程区分」「工数」などを自由に追加できます。
+                      </Text>
+                    ) : (
+                      <VStack gap="2" align="stretch">
+                        {customFieldDefs.map((def) => (
+                          <Box
+                            key={def.id}
+                            p="2.5"
+                            rounded="lg"
+                            borderWidth="1px"
+                            borderColor="border.subtle"
+                          >
+                            <Flex align="center" justify="space-between" gap="2" wrap="wrap">
+                              <HStack gap="2" flex="1" minW="0">
+                                <Tag size={13} color="#6366f1" style={{ flexShrink: 0 }} />
+                                <Input
+                                  variant="plain"
+                                  size="xs"
+                                  flex="1"
+                                  minW="0"
+                                  fontWeight="semibold"
+                                  fontSize={{ base: 'md', sm: 'xs' }}
+                                  value={def.name}
+                                  onChange={(e) =>
+                                    updateCustomFieldDef(def.id, { name: e.target.value })
+                                  }
+                                />
+                                <Badge size="sm" variant="subtle">
+                                  {def.type}
+                                </Badge>
+                              </HStack>
+
+                              <HStack gap="2" flexShrink={0}>
+                                <Checkbox
+                                  size="sm"
+                                  colorScheme="indigo"
+                                  checked={def.visibleInTable}
+                                  onChange={(e) =>
+                                    updateCustomFieldDef(def.id, {
+                                      visibleInTable: e.target.checked,
+                                    })
+                                  }
+                                >
+                                  <Text fontSize="11px">表に表示</Text>
+                                </Checkbox>
+                                <IconButton
+                                  size="xs"
+                                  variant="ghost"
+                                  colorScheme="red"
+                                  aria-label="カスタム項目を削除"
+                                  icon={<Trash2 size={13} />}
+                                  onClick={() => deleteCustomFieldDef(def.id)}
+                                />
+                              </HStack>
+                            </Flex>
+
+                            {def.options && def.options.length > 0 && (
+                              <Flex wrap="wrap" gap="1.5" mt="2">
+                                {def.options.map((opt) => (
+                                  <Badge
+                                    key={opt.id}
+                                    size="sm"
+                                    variant="subtle"
+                                    display="inline-flex"
+                                    alignItems="center"
+                                    gap="1"
+                                  >
+                                    <Box
+                                      w="2"
+                                      h="2"
+                                      rounded="full"
+                                      style={{ backgroundColor: opt.color }}
+                                    />
+                                    <Text fontSize="10px">{opt.label}</Text>
+                                  </Badge>
+                                ))}
+                              </Flex>
+                            )}
+                          </Box>
+                        ))}
+                      </VStack>
+                    )}
+                  </VStack>
+
+                  {/* 新規カスタム項目追加フォーム */}
+                  <Box
+                    as="form"
+                    onSubmit={handleAddCustomField}
+                    p="3"
+                    rounded="lg"
+                    bg="bg.subtle"
+                    borderWidth="1px"
+                    borderColor="border.subtle"
+                  >
+                    <Text fontSize="11px" fontWeight="bold" color="fg.muted" mb="2">
+                      新しいカスタム項目を追加
+                    </Text>
+                    <VStack gap="2" align="stretch">
+                      <Grid templateColumns={{ base: '1fr', sm: '1fr 140px' }} gap="2">
+                        <Input
+                          size="xs"
+                          bg="bg"
+                          minW="0"
+                          enterKeyHint="done"
+                          fontSize={{ base: 'md', sm: 'xs' }}
+                          value={cfName}
+                          onChange={(e) => setCfName(e.target.value)}
+                          placeholder="項目名（例: 優先度 / カテゴリ / リスク）"
+                        />
+                        <NativeSelect.Root
+                          size="xs"
+                          bg="bg"
+                          value={cfType}
+                          onChange={(e) => setCfType(e.target.value as CustomFieldType)}
+                        >
+                          <NativeSelect.Option value="select">単一選択 (色分け対応)</NativeSelect.Option>
+                          <NativeSelect.Option value="multi_select">複数選択</NativeSelect.Option>
+                          <NativeSelect.Option value="text">テキスト</NativeSelect.Option>
+                          <NativeSelect.Option value="number">数値</NativeSelect.Option>
+                          <NativeSelect.Option value="date">日付</NativeSelect.Option>
+                          <NativeSelect.Option value="checkbox">チェックボックス</NativeSelect.Option>
+                        </NativeSelect.Root>
+                      </Grid>
+
+                      {(cfType === 'select' || cfType === 'multi_select') && (
+                        <Input
+                          size="xs"
+                          bg="bg"
+                          enterKeyHint="done"
+                          fontSize={{ base: 'md', sm: 'xs' }}
+                          value={cfOptionsRaw}
+                          onChange={(e) => setCfOptionsRaw(e.target.value)}
+                          placeholder="選択肢をカンマ区切りで入力（例: 高, 中, 低）"
+                        />
+                      )}
+
+                      {cfType === 'number' && (
+                        <Input
+                          size="xs"
+                          bg="bg"
+                          enterKeyHint="done"
+                          fontSize={{ base: 'md', sm: 'xs' }}
+                          value={cfUnit}
+                          onChange={(e) => setCfUnit(e.target.value)}
+                          placeholder="単位（任意: 人日 / h / pt など）"
+                        />
+                      )}
+
+                      <Flex justify="flex-end">
+                        <Button
+                          type="submit"
+                          size="xs"
+                          colorScheme="indigo"
+                          variant="solid"
+                          flexShrink={0}
+                          startIcon={<Plus size={13} />}
+                        >
+                          項目を追加
+                        </Button>
+                      </Flex>
+                    </VStack>
+                  </Box>
                 </VStack>
               </Tabs.Panel>
             </Tabs.Panels>

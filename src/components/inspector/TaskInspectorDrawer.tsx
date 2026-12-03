@@ -39,6 +39,7 @@ export const TaskInspectorDrawer: React.FC<TaskInspectorDrawerProps> = ({ allRow
   const tasks = useProjectStore((s) => s.tasks);
   const dependencies = useProjectStore((s) => s.dependencies);
   const updateTask = useProjectStore((s) => s.updateTask);
+  const updateTaskCustomField = useProjectStore((s) => s.updateTaskCustomField);
   const addTask = useProjectStore((s) => s.addTask);
   const duplicateTasks = useProjectStore((s) => s.duplicateTasks);
   const deleteTasks = useProjectStore((s) => s.deleteTasks);
@@ -568,6 +569,119 @@ export const TaskInspectorDrawer: React.FC<TaskInspectorDrawerProps> = ({ allRow
                 </Text>
               )}
             </Box>
+
+            {/* Custom Fields (M5) */}
+            {(currentProject.customFieldDefs ?? []).length > 0 && (
+              <VStack gap="2.5" align="stretch">
+                <Text fontSize="11px" fontWeight="semibold" color="fg.muted">
+                  カスタム項目
+                </Text>
+                {(currentProject.customFieldDefs ?? []).map((def) => {
+                  const val = task.customFields?.[def.id] ?? null;
+                  return (
+                    <Box key={def.id}>
+                      <Text fontSize="10px" color="fg.muted" mb="1">
+                        {def.name}
+                        {def.unit ? ` (${def.unit})` : ''}
+                      </Text>
+                      {def.type === 'select' ? (
+                        <NativeSelect.Root
+                          size="xs"
+                          value={val ? String(val) : ''}
+                          onChange={(e) =>
+                            updateTaskCustomField(task.id, def.id, e.target.value || null)
+                          }
+                        >
+                          <NativeSelect.Option value="">未設定</NativeSelect.Option>
+                          {(def.options ?? []).map((opt) => (
+                            <NativeSelect.Option key={opt.id} value={opt.id}>
+                              {opt.label}
+                            </NativeSelect.Option>
+                          ))}
+                        </NativeSelect.Root>
+                      ) : def.type === 'multi_select' ? (
+                        <Flex wrap="wrap" gap="1.5">
+                          {(def.options ?? []).map((opt) => {
+                            const selectedList = Array.isArray(val) ? val : [];
+                            const active = selectedList.includes(opt.id);
+                            return (
+                              <Button
+                                key={opt.id}
+                                size="xs"
+                                rounded="full"
+                                variant={active ? 'subtle' : 'outline'}
+                                colorScheme={active ? 'indigo' : undefined}
+                                onClick={() => {
+                                  const next = active
+                                    ? selectedList.filter((id) => id !== opt.id)
+                                    : [...selectedList, opt.id];
+                                  updateTaskCustomField(task.id, def.id, next);
+                                }}
+                              >
+                                <HStack gap="1">
+                                  <Box
+                                    w="2"
+                                    h="2"
+                                    rounded="full"
+                                    style={{ backgroundColor: opt.color }}
+                                  />
+                                  <Text>{opt.label}</Text>
+                                </HStack>
+                              </Button>
+                            );
+                          })}
+                        </Flex>
+                      ) : def.type === 'checkbox' ? (
+                        <Checkbox
+                          size="sm"
+                          colorScheme="indigo"
+                          checked={Boolean(val)}
+                          onChange={(e) =>
+                            updateTaskCustomField(task.id, def.id, e.target.checked)
+                          }
+                        >
+                          <Text fontSize="xs">{def.name}</Text>
+                        </Checkbox>
+                      ) : def.type === 'number' ? (
+                        <Input
+                          type="number"
+                          size="xs"
+                          fontFamily="mono"
+                          fontSize={{ base: 'md', md: 'xs' }}
+                          value={val !== null && val !== undefined ? String(val) : ''}
+                          onChange={(e) =>
+                            updateTaskCustomField(
+                              task.id,
+                              def.id,
+                              e.target.value === '' ? null : Number(e.target.value)
+                            )
+                          }
+                        />
+                      ) : def.type === 'date' ? (
+                        <Input
+                          type="date"
+                          size="xs"
+                          value={val ? String(val) : ''}
+                          onChange={(e) =>
+                            updateTaskCustomField(task.id, def.id, e.target.value || null)
+                          }
+                        />
+                      ) : (
+                        <Input
+                          size="xs"
+                          enterKeyHint="done"
+                          fontSize={{ base: 'md', md: 'xs' }}
+                          value={val ? String(val) : ''}
+                          onChange={(e) =>
+                            updateTaskCustomField(task.id, def.id, e.target.value || null)
+                          }
+                        />
+                      )}
+                    </Box>
+                  );
+                })}
+              </VStack>
+            )}
 
             {/* Notes */}
             <Box>

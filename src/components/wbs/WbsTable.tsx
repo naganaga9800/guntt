@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Badge,
   Box,
   Button,
   Center,
@@ -21,20 +22,28 @@ import {
   ChevronsUpDown,
   Diamond,
   Flame,
+  FolderKanban,
   GripVertical,
   PanelRightOpen,
   Pin,
   Plus,
   UserPlus,
 } from 'lucide-react';
-import type { ComputedTaskRow, Member, WbsColumnKey } from '../../domain/types';
+import type {
+  CustomFieldDefinition,
+  CustomFieldValue,
+  DisplayRow,
+  Member,
+  WbsColumnKey,
+} from '../../domain/types';
 import { formatShortDate } from '../../domain/dateUtils';
 import { formatVarianceDays } from '../../domain/variance';
+import { formatCustomFieldValue } from '../../domain/customFields';
 import { useProjectStore } from '../../store/projectStore';
 import { useUiStore } from '../../store/uiStore';
 
 interface WbsTableProps {
-  rows: ComputedTaskRow[];
+  rows: DisplayRow[];
   rowHeight: number;
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
   onScroll: () => void;
@@ -57,6 +66,7 @@ export const WbsTable: React.FC<WbsTableProps> = ({
   const currentProject = useProjectStore((s) => s.currentProject);
   const addTask = useProjectStore((s) => s.addTask);
   const updateTask = useProjectStore((s) => s.updateTask);
+  const updateTaskCustomField = useProjectStore((s) => s.updateTaskCustomField);
   const toggleCollapse = useProjectStore((s) => s.toggleCollapse);
   const setAllCollapsed = useProjectStore((s) => s.setAllCollapsed);
   const moveTask = useProjectStore((s) => s.moveTask);
@@ -70,8 +80,10 @@ export const WbsTable: React.FC<WbsTableProps> = ({
   const setEditingCell = useUiStore((s) => s.setEditingCell);
   const openInspector = useUiStore((s) => s.openInspector);
   const showCriticalPath = useUiStore((s) => s.showCriticalPath);
+  const groupBy = useUiStore((s) => s.groupBy);
   const pushToast = useUiStore((s) => s.pushToast);
 
+  const headerScrollRef = useRef<HTMLDivElement>(null);
   const [quickTitle, setQuickTitle] = useState('');
   const [dragTaskId, setDragTaskId] = useState<string | null>(null);
   const [dropIndicator, setDropIndicator] = useState<{
@@ -82,8 +94,18 @@ export const WbsTable: React.FC<WbsTableProps> = ({
 
   const members = currentProject?.members ?? [];
   const memberMap = new Map<string, Member>(members.map((m) => [m.id, m]));
-  const orderedIds = rows.map((r) => r.task.id);
-  const anyExpanded = rows.some((r) => r.hasChildren && !r.task.collapsed);
+  const visibleCustomFields: CustomFieldDefinition[] = (
+    currentProject?.customFieldDefs ?? []
+  )
+    .filter((d) => d.visibleInTable)
+    .sort((a, b) => a.order - b.order);
+
+  const taskRows = rows.filter(
+    (r): r is Exclude<DisplayRow, { rowKind: 'group' }> => r.rowKind !== 'group'
+  );
+  const orderedIds = taskRows.map((r) => r.task.id);
+  const anyExpanded = taskRows.some((r) => r.hasChildren && !r.task.collapsed);
+  const isGrouped = groupBy.kind !== 'wbs';
 
   // 仮想スクロール範囲
   const overscan = 8;
@@ -93,6 +115,13 @@ export const WbsTable: React.FC<WbsTableProps> = ({
   const visibleSlice = rows.slice(startIdx, endIdx);
   const topSpacer = startIdx * rowHeight;
   const bottomSpacer = Math.max(0, (rows.length - endIdx) * rowHeight);
+
+  const handleBodyScroll = () => {
+    if (headerScrollRef.current && scrollContainerRef.current) {
+      headerScrollRef.current.scrollLeft = scrollContainerRef.current.scrollLeft;
+    }
+    onScroll();
+  };
 
   const handleRowClick = (e: React.MouseEvent, taskId: string, column: WbsColumnKey) => {
     setFocusedCell({ taskId, column });
@@ -109,7 +138,7 @@ export const WbsTable: React.FC<WbsTableProps> = ({
     e.preventDefault();
     const title = quickTitle.trim();
     if (!title) return;
-    const lastId = rows.length > 0 ? rows[rows.length - 1].task.id : null;
+    const lastId = taskRows.length > 0 ? taskRows[taskRows.length - 1].task.id : null;
     const created = addTask({ afterTaskId: lastId, parentId: null, title });
     if (created) {
       setQuickTitle('');
@@ -154,84 +183,155 @@ export const WbsTable: React.FC<WbsTableProps> = ({
   return (
     <Flex direction="column" h="full" bg="bg" userSelect="none">
       {/* Sticky Column Header (52px to match Timeline 2-tier header) */}
-      <Flex
+      <Box
+        ref={headerScrollRef}
         h="52px"
         flexShrink={0}
-        align="center"
+        overflow="hidden"
         borderBottomWidth="1px"
         borderColor="border"
         bg="bg.subtle"
-        fontSize="11px"
-        fontWeight="semibold"
-        color="fg.muted"
       >
-        {!compactMobileSplit && (
-          <Center w="6" flexShrink={0}>
-            <Tooltip content={anyExpanded ? 'すべて折りたたむ' : 'すべて展開'}>
-              <IconButton
-                size="xs"
-                variant="ghost"
-                minW="5"
-                h="5"
-                aria-label="折りたたみ切替"
-                onClick={() => setAllCollapsed(anyExpanded)}
-                icon={anyExpanded ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />}
-              />
-            </Tooltip>
-          </Center>
-        )}
-        {!compactMobileSplit && (
-          <Box w="11" flexShrink={0} px="1" textAlign="center">
-            WBS
+        <Flex
+          h="full"
+          minW="full"
+          w="max-content"
+          align="center"
+          fontSize="11px"
+          fontWeight="semibold"
+          color="fg.muted"
+        >
+          {!compactMobileSplit && (
+            <Center w="6" flexShrink={0}>
+              <Tooltip content={anyExpanded ? 'すべて折りたたむ' : 'すべて展開'}>
+                <IconButton
+                  size="xs"
+                  variant="ghost"
+                  minW="5"
+                  h="5"
+                  aria-label="折りたたみ切替"
+                  onClick={() => setAllCollapsed(anyExpanded)}
+                  icon={anyExpanded ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />}
+                />
+              </Tooltip>
+            </Center>
+          )}
+          {!compactMobileSplit && (
+            <Box w="11" flexShrink={0} px="1" textAlign="center">
+              WBS
+            </Box>
+          )}
+          <Box
+            flex="1"
+            minW={compactMobileSplit ? '120px' : '160px'}
+            px="2"
+            truncated
+          >
+            タスク名
           </Box>
-        )}
-        <Box flex="1" minW="0" px="2" truncated>
-          タスク名
-        </Box>
-        {!compactMobileSplit && (
-          <Box w="20" flexShrink={0} px="1.5" display={{ base: 'none', sm: 'block' }}>
-            担当
-          </Box>
-        )}
-        {!compactMobileSplit && (
-          <Box w="74px" flexShrink={0} px="1" textAlign="center" display={{ base: 'none', md: 'block' }}>
-            開始
-          </Box>
-        )}
-        {!compactMobileSplit && (
-          <Box w="74px" flexShrink={0} px="1" textAlign="center" display={{ base: 'none', md: 'block' }}>
-            終了
-          </Box>
-        )}
-        {!compactMobileSplit && (
-          <Box w="12" flexShrink={0} px="1" textAlign="right" display={{ base: 'none', lg: 'block' }}>
-            営業日
-          </Box>
-        )}
-        {!compactMobileSplit && (
-          <Box w="12" flexShrink={0} px="1" textAlign="right" display={{ base: 'none', xl: 'block' }}>
-            予実差
-          </Box>
-        )}
-        {!compactMobileSplit && (
-          <Box w="16" flexShrink={0} px="2" textAlign="right">
-            進捗
-          </Box>
-        )}
-      </Flex>
+          {!compactMobileSplit && (
+            <Box w="20" flexShrink={0} px="1.5" display={{ base: 'none', sm: 'block' }}>
+              担当
+            </Box>
+          )}
+          {!compactMobileSplit && (
+            <Box w="74px" flexShrink={0} px="1" textAlign="center" display={{ base: 'none', md: 'block' }}>
+              開始
+            </Box>
+          )}
+          {!compactMobileSplit && (
+            <Box w="74px" flexShrink={0} px="1" textAlign="center" display={{ base: 'none', md: 'block' }}>
+              終了
+            </Box>
+          )}
+          {!compactMobileSplit && (
+            <Box w="12" flexShrink={0} px="1" textAlign="right" display={{ base: 'none', lg: 'block' }}>
+              営業日
+            </Box>
+          )}
+          {!compactMobileSplit && (
+            <Box w="12" flexShrink={0} px="1" textAlign="right" display={{ base: 'none', xl: 'block' }}>
+              予実差
+            </Box>
+          )}
+          {!compactMobileSplit && (
+            <Box w="16" flexShrink={0} px="2" textAlign="right">
+              進捗
+            </Box>
+          )}
+          {!compactMobileSplit &&
+            visibleCustomFields.map((def) => (
+              <Box
+                key={def.id}
+                w={`${def.columnWidth ?? 96}px`}
+                flexShrink={0}
+                px="1.5"
+                display={{ base: 'none', md: 'block' }}
+                borderLeftWidth="1px"
+                borderColor="border.subtle"
+                truncated
+                title={def.name}
+              >
+                {def.name}
+              </Box>
+            ))}
+        </Flex>
+      </Box>
 
       {/* Scrollable Body */}
       <Box
         ref={scrollContainerRef}
-        onScroll={onScroll}
+        onScroll={handleBodyScroll}
         flex="1"
         overflowY="auto"
-        overflowX="hidden"
+        overflowX="auto"
         position="relative"
       >
+        <Box minW="full" w="max-content">
         <Box h={`${topSpacer}px`} />
 
         {visibleSlice.map((row) => {
+          if (row.rowKind === 'group') {
+            return (
+              <Flex
+                key={`group-${row.groupKey}`}
+                h={`${rowHeight}px`}
+                minW="full"
+                align="center"
+                px="2.5"
+                gap="2"
+                borderBottomWidth="1px"
+                borderColor="border"
+                bg="bg.subtle"
+                fontSize="xs"
+                fontWeight="semibold"
+              >
+                <Box
+                  w="2.5"
+                  h="2.5"
+                  rounded="full"
+                  flexShrink={0}
+                  style={{ backgroundColor: row.color ?? '#64748b' }}
+                />
+                <Box color="fg.muted" flexShrink={0}>
+                  <FolderKanban size={13} />
+                </Box>
+                <Text truncated color="fg">
+                  {row.label}
+                </Text>
+                <Badge size="sm" variant="subtle" colorScheme="gray" flexShrink={0}>
+                  {row.taskCount}件
+                </Badge>
+                <Box flex="1" />
+                {!compactMobileSplit && (
+                  <Text fontSize="11px" fontFamily="mono" color="fg.muted" flexShrink={0}>
+                    進捗 {row.progress}%
+                  </Text>
+                )}
+              </Flex>
+            );
+          }
+
           const { task } = row;
           const isSelected = selectedTaskIds.includes(task.id);
           const isSummary = row.effectiveType === 'summary';
@@ -247,7 +347,7 @@ export const WbsTable: React.FC<WbsTableProps> = ({
           return (
             <Flex
               key={task.id}
-              draggable={!compactMobileSplit}
+              draggable={!compactMobileSplit && !isGrouped}
               onDragStart={(e) => handleDragStart(e, task.id)}
               onDragOver={(e) => handleDragOverRow(e, task.id)}
               onDragLeave={() => {
@@ -259,6 +359,7 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                 setDropIndicator(null);
               }}
               h={`${rowHeight}px`}
+              minW="full"
               position="relative"
               align="center"
               borderBottomWidth="1px"
@@ -339,7 +440,7 @@ export const WbsTable: React.FC<WbsTableProps> = ({
               {/* Title Cell */}
               <Flex
                 flex="1"
-                minW="0"
+                minW={compactMobileSplit ? '120px' : '160px'}
                 h="full"
                 align="center"
                 gap="1"
@@ -380,8 +481,7 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                         rounded="full"
                         flexShrink={0}
                         style={{
-                          backgroundColor:
-                            task.color || currentProject?.settings.defaultTaskColor || '#4f46e5',
+                          backgroundColor: row.resolvedColor,
                         }}
                       />
                     )}
@@ -791,16 +891,32 @@ export const WbsTable: React.FC<WbsTableProps> = ({
                         size="xs"
                         shape="circle"
                         value={row.progress}
-                        rangeColor={
-                          row.progress >= 100
-                            ? '#10b981'
-                            : task.color || currentProject?.settings.defaultTaskColor || '#4f46e5'
-                        }
+                        rangeColor={row.progress >= 100 ? '#10b981' : row.resolvedColor}
                       />
                     </>
                   )}
                 </Flex>
               )}
+
+              {/* Dynamic Custom Field Columns */}
+              {!compactMobileSplit &&
+                visibleCustomFields.map((def) => {
+                  const colKey: WbsColumnKey = `cf:${def.id}`;
+                  return (
+                    <CustomFieldCell
+                      key={def.id}
+                      def={def}
+                      value={task.customFields?.[def.id]}
+                      width={def.columnWidth ?? 96}
+                      isFocused={isCellFocused(colKey)}
+                      isEditing={isCellEditing(colKey)}
+                      onSelect={(e) => handleRowClick(e, task.id, colKey)}
+                      onStartEdit={() => setEditingCell({ taskId: task.id, column: colKey })}
+                      onChange={(nextVal) => updateTaskCustomField(task.id, def.id, nextVal)}
+                      onEndEdit={() => setEditingCell(null)}
+                    />
+                  );
+                })}
             </Flex>
           );
         })}
@@ -812,6 +928,7 @@ export const WbsTable: React.FC<WbsTableProps> = ({
           as="form"
           onSubmit={handleQuickCreate}
           h={`${rowHeight}px`}
+          minW="full"
           align="center"
           px={{ base: '2', sm: '3' }}
           gap={{ base: '1.5', sm: '2' }}
@@ -853,6 +970,7 @@ export const WbsTable: React.FC<WbsTableProps> = ({
 
         {/* Bottom padding matching timeline */}
         <Box h="24" />
+        </Box>
       </Box>
     </Flex>
   );
@@ -950,7 +1068,9 @@ const InlineNumberInput: React.FC<{
   initialValue: number;
   onCommit: (val: number) => void;
   onCancel: () => void;
-}> = ({ initialValue, onCommit, onCancel }) => {
+  min?: number;
+  max?: number;
+}> = ({ initialValue, onCommit, onCancel, min = 0, max = 100 }) => {
   const [val, setVal] = useState(String(initialValue));
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -961,26 +1081,32 @@ const InlineNumberInput: React.FC<{
 
   const submit = () => {
     const num = Number(val);
-    onCommit(Number.isFinite(num) ? Math.max(0, Math.min(100, Math.round(num))) : initialValue);
+    if (!Number.isFinite(num)) {
+      onCommit(initialValue);
+      return;
+    }
+    const clamped = Math.max(min, Math.min(max, Math.round(num * 100) / 100));
+    onCommit(clamped);
   };
 
   return (
     <Input
       ref={inputRef}
       type="number"
-      inputMode="numeric"
+      inputMode="decimal"
       enterKeyHint="done"
       size="xs"
       h="6"
       px="1"
       w="full"
+      minW="0"
       textAlign="right"
       fontFamily="mono"
       fontSize={{ base: 'md', sm: 'xs' }}
       bg="bg"
       borderColor="indigo.500"
-      min={0}
-      max={100}
+      min={min}
+      max={max}
       value={val}
       onChange={(e) => setVal(e.target.value)}
       onBlur={submit}
@@ -998,5 +1124,215 @@ const InlineNumberInput: React.FC<{
         }
       }}
     />
+  );
+};
+
+/* --- Dynamic Custom Field Cell --- */
+
+const CustomFieldCell: React.FC<{
+  def: CustomFieldDefinition;
+  value: CustomFieldValue | undefined;
+  width: number;
+  isFocused: boolean;
+  isEditing: boolean;
+  onSelect: (e: React.MouseEvent) => void;
+  onStartEdit: () => void;
+  onChange: (nextValue: CustomFieldValue) => void;
+  onEndEdit: () => void;
+}> = ({
+  def,
+  value,
+  width,
+  isFocused,
+  isEditing,
+  onSelect,
+  onStartEdit,
+  onChange,
+  onEndEdit,
+}) => {
+  const baseProps = {
+    w: `${width}px`,
+    flexShrink: 0,
+    h: 'full',
+    px: '1.5',
+    display: { base: 'none', md: 'flex' } as const,
+    alignItems: 'center',
+    borderLeftWidth: '1px',
+    borderColor: 'border.subtle',
+    boxShadow: isFocused ? 'inset 0 0 0 2px #6366f1' : undefined,
+    rounded: 'sm',
+    overflow: 'hidden',
+  };
+
+  if (def.type === 'checkbox') {
+    return (
+      <Center {...baseProps} onClick={onSelect}>
+        <Checkbox
+          size="sm"
+          checked={Boolean(value)}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+      </Center>
+    );
+  }
+
+  if (def.type === 'select' || def.type === 'multi_select') {
+    const selectedIds =
+      def.type === 'multi_select'
+        ? Array.isArray(value)
+          ? value
+          : []
+        : value
+          ? [String(value)]
+          : [];
+    const selectedOpts = (def.options ?? []).filter((o) => selectedIds.includes(o.id));
+
+    return (
+      <Box {...baseProps} onClick={onSelect}>
+        <Popover.Root>
+          <Popover.Trigger>
+            <Flex w="full" h="full" align="center" gap="1" cursor="pointer" overflow="hidden">
+              {selectedOpts.length === 0 ? (
+                <Text fontSize="11px" color="fg.subtle">
+                  —
+                </Text>
+              ) : (
+                selectedOpts.slice(0, 2).map((opt) => (
+                  <Box
+                    key={opt.id}
+                    px="1.5"
+                    py="0.5"
+                    rounded="sm"
+                    fontSize="10px"
+                    fontWeight="medium"
+                    color="white"
+                    truncated
+                    maxW="full"
+                    style={{ backgroundColor: opt.color }}
+                    title={opt.label}
+                  >
+                    {opt.label}
+                  </Box>
+                ))
+              )}
+              {selectedOpts.length > 2 && (
+                <Text fontSize="10px" color="fg.muted" flexShrink={0}>
+                  +{selectedOpts.length - 2}
+                </Text>
+              )}
+            </Flex>
+          </Popover.Trigger>
+          <Popover.Content w="190px" zIndex={60} onClick={(e) => e.stopPropagation()}>
+            <Popover.Body p="2">
+              <Text fontSize="11px" fontWeight="semibold" color="fg.muted" mb="1.5">
+                {def.name}
+              </Text>
+              <VStack gap="1" align="stretch" maxH="180px" overflowY="auto">
+                {(def.options ?? []).map((opt) => {
+                  const isChecked = selectedIds.includes(opt.id);
+                  return (
+                    <Flex
+                      key={opt.id}
+                      align="center"
+                      gap="1.5"
+                      px="1.5"
+                      py="1"
+                      rounded="sm"
+                      cursor="pointer"
+                      bg={isChecked ? 'indigo.subtle' : undefined}
+                      _hover={{ bg: isChecked ? 'indigo.subtle' : 'bg.subtle' }}
+                      onClick={() => {
+                        if (def.type === 'select') {
+                          onChange(isChecked ? null : opt.id);
+                        } else {
+                          const next = isChecked
+                            ? selectedIds.filter((id) => id !== opt.id)
+                            : [...selectedIds, opt.id];
+                          onChange(next);
+                        }
+                      }}
+                    >
+                      <Box
+                        w="2.5"
+                        h="2.5"
+                        rounded="full"
+                        flexShrink={0}
+                        style={{ backgroundColor: opt.color }}
+                      />
+                      <Text fontSize="xs" flex="1" truncated>
+                        {opt.label}
+                      </Text>
+                      {isChecked && (
+                        <Text fontSize="10px" color="indigo.500" fontWeight="bold">
+                          ✓
+                        </Text>
+                      )}
+                    </Flex>
+                  );
+                })}
+              </VStack>
+            </Popover.Body>
+          </Popover.Content>
+        </Popover.Root>
+      </Box>
+    );
+  }
+
+  return (
+    <Flex
+      {...baseProps}
+      justify={def.type === 'number' ? 'flex-end' : 'flex-start'}
+      cursor="pointer"
+      onClick={(e) => {
+        onSelect(e);
+        onStartEdit();
+      }}
+    >
+      {isEditing ? (
+        def.type === 'date' ? (
+          <InlineDateInput
+            initialValue={typeof value === 'string' ? value : ''}
+            onCommit={(val) => {
+              onChange(val || null);
+              onEndEdit();
+            }}
+            onCancel={onEndEdit}
+          />
+        ) : def.type === 'number' ? (
+          <InlineNumberInput
+            initialValue={typeof value === 'number' ? value : 0}
+            min={-9999999}
+            max={9999999}
+            onCommit={(val) => {
+              onChange(val);
+              onEndEdit();
+            }}
+            onCancel={onEndEdit}
+          />
+        ) : (
+          <InlineTextInput
+            initialValue={typeof value === 'string' ? value : ''}
+            onCommit={(val) => {
+              onChange(val.trim() || null);
+              onEndEdit();
+            }}
+            onCancel={onEndEdit}
+          />
+        )
+      ) : (
+        <Text
+          fontSize="11px"
+          fontFamily={def.type === 'number' || def.type === 'date' ? 'mono' : undefined}
+          color={value === undefined || value === null || value === '' ? 'fg.subtle' : 'fg.emphasized'}
+          truncated
+          title={formatCustomFieldValue(value, def)}
+        >
+          {def.type === 'date' && typeof value === 'string' && value
+            ? formatShortDate(value)
+            : formatCustomFieldValue(value, def)}
+        </Text>
+      )}
+    </Flex>
   );
 };

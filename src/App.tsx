@@ -14,6 +14,11 @@ import { todayISODate } from './domain/dateUtils';
 import { buildComputedRows } from './domain/wbs';
 import { calculateCriticalPath } from './domain/criticalPath';
 import { findViolatedDependencyIds } from './domain/scheduler';
+import {
+  buildColorLegend,
+  buildGroupedDisplayRows,
+  matchesCustomFilterRules,
+} from './domain/customFields';
 import { useProjectStore } from './store/projectStore';
 import { DEFAULT_FILTER, useUiStore, type MobileViewMode } from './store/uiStore';
 import { TopBar } from './components/layout/TopBar';
@@ -39,6 +44,7 @@ export function App() {
 
   const density = useUiStore((s) => s.density);
   const filter = useUiStore((s) => s.filter);
+  const groupBy = useUiStore((s) => s.groupBy);
   const colorBy = useUiStore((s) => s.colorBy);
   const tableWidth = useUiStore((s) => s.tableWidth);
   const setTableWidth = useUiStore((s) => s.setTableWidth);
@@ -120,6 +126,15 @@ export function App() {
         members: currentProject?.members,
         customFieldDefs: currentProject?.customFieldDefs,
         colorBy,
+        customFilterMatcher:
+          filter.customFilters.length > 0
+            ? (task) =>
+                matchesCustomFilterRules(
+                  task,
+                  filter.customFilters,
+                  currentProject?.customFieldDefs ?? []
+                )
+            : undefined,
       }),
     [
       tasks,
@@ -132,6 +147,16 @@ export function App() {
       currentProject?.customFieldDefs,
       colorBy,
     ]
+  );
+
+  const displayRows = useMemo(
+    () => buildGroupedDisplayRows(visibleRows, groupBy, currentProject),
+    [visibleRows, groupBy, currentProject]
+  );
+
+  const colorLegend = useMemo(
+    () => buildColorLegend(colorBy, currentProject),
+    [colorBy, currentProject]
   );
 
   useKeyboardNavigation(visibleRows);
@@ -229,7 +254,7 @@ export function App() {
             maxW={isMobileSplit ? '180px' : undefined}
           >
             <WbsTable
-              rows={visibleRows}
+              rows={displayRows}
               rowHeight={rowHeight}
               scrollContainerRef={wbsScrollRef}
               onScroll={handleWbsScroll}
@@ -263,10 +288,11 @@ export function App() {
         {/* Right Pane: Gantt Timeline */}
         {showTimelinePane && (
           <GanttTimeline
-            rows={visibleRows}
+            rows={displayRows}
             dependencies={dependencies}
             criticalDependencyIds={criticalResult.criticalDependencyIds}
             violatedDependencyIds={violatedDependencyIds}
+            colorLegend={colorLegend}
             rowHeight={rowHeight}
             scrollContainerRef={timelineScrollRef}
             onScroll={handleTimelineScroll}

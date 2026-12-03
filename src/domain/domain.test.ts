@@ -17,12 +17,20 @@ import { cascadeSchedule, findViolatedDependencyIds, wouldCreateCycle } from './
 import { calculateCriticalPath } from './criticalPath';
 import { computeProjectVarianceSummary, computeTaskVariance, formatVarianceDays } from './variance';
 import { computeProgressLine } from './progressLine';
+import {
+  buildColorLegend,
+  buildGroupedDisplayRows,
+  formatCustomFieldValue,
+  matchesCustomFilterRules,
+} from './customFields';
 import { generateId, safeDeepClone } from './id';
 import {
   DEFAULT_PROJECT_SETTINGS,
+  type CustomFieldDefinition,
   type Dependency,
   type FilterState,
   type Member,
+  type Project,
   type ProjectCalendar,
   type Task,
 } from './types';
@@ -468,5 +476,166 @@ describe('progress line / inazuma-sen (M4)', () => {
     expect(result.points[3].status).toBe('neutral');
     expect(result.points[3].x).toBe(result.refX);
     expect(result.svgPath).toContain('M ');
+  });
+});
+
+describe('custom fields, compound filters, grouping & color-by (M5)', () => {
+  const customFieldDefs: CustomFieldDefinition[] = [
+    {
+      id: 'cf_priority',
+      name: '優先度',
+      type: 'select',
+      visibleInTable: true,
+      order: 0,
+      options: [
+        { id: 'high', label: '高', color: '#dc2626' },
+        { id: 'low', label: '低', color: '#64748b' },
+      ],
+    },
+    {
+      id: 'cf_points',
+      name: '工数SP',
+      type: 'number',
+      unit: 'pt',
+      visibleInTable: true,
+      order: 1,
+    },
+    {
+      id: 'cf_tags',
+      name: 'タグ',
+      type: 'multi_select',
+      visibleInTable: false,
+      order: 2,
+      options: [
+        { id: 'fe', label: 'FE', color: '#2563eb' },
+        { id: 'be', label: 'BE', color: '#059669' },
+      ],
+    },
+    {
+      id: 'cf_reviewed',
+      name: 'レビュー済',
+      type: 'checkbox',
+      visibleInTable: false,
+      order: 3,
+    },
+  ];
+
+  const members: Member[] = [
+    { id: 'm1', name: '田中', color: '#4f46e5' },
+    { id: 'm2', name: '佐藤', color: '#0891b2' },
+  ];
+
+  const project: Project = {
+    id: 'p1',
+    name: 'Test',
+    description: '',
+    settings: DEFAULT_PROJECT_SETTINGS,
+    members,
+    customFieldDefs,
+    savedViews: [],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  const tasks: Task[] = [
+    {
+      id: 't1',
+      projectId: 'p1',
+      parentId: null,
+      order: 0,
+      type: 'task',
+      title: 'API設計',
+      startDate: '2026-06-01',
+      endDate: '2026-06-03',
+      progress: 100,
+      assigneeIds: ['m1'],
+      notes: '',
+      collapsed: false,
+      customFields: {
+        cf_priority: 'high',
+        cf_points: 8,
+        cf_tags: ['be'],
+        cf_reviewed: true,
+      },
+    },
+    {
+      id: 't2',
+      projectId: 'p1',
+      parentId: null,
+      order: 1,
+      type: 'task',
+      title: '画面実装',
+      startDate: '2026-06-04',
+      endDate: '2026-06-05',
+      progress: 40,
+      assigneeIds: ['m2'],
+      notes: '',
+      collapsed: false,
+      customFields: {
+        cf_priority: 'low',
+        cf_points: 3,
+        cf_tags: ['fe', 'be'],
+        cf_reviewed: false,
+      },
+    },
+  ];
+
+  it('evaluates compound AND custom filter rules across operators', () => {
+    expect(
+      matchesCustomFilterRules(
+        tasks[0],
+        [
+          { id: 'r1', fieldId: 'cf_priority', operator: 'equals', value: 'high' },
+          { id: 'r2', fieldId: 'cf_points', operator: 'gte', value: 5 },
+          { id: 'r3', fieldId: 'cf_reviewed', operator: 'equals', value: true },
+        ],
+        customFieldDefs
+      )
+    ).toBe(true);
+
+    expect(
+      matchesCustomFilterRules(
+        tasks[1],
+        [{ id: 'r1', fieldId: 'cf_priority', operator: 'equals', value: 'high' }],
+        customFieldDefs
+      )
+    ).toBe(false);
+
+    expect(
+      matchesCustomFilterRules(
+        tasks[1],
+        [{ id: 'r4', fieldId: 'cf_tags', operator: 'in', value: ['fe'] }],
+        customFieldDefs
+      )
+    ).toBe(true);
+
+    expect(formatCustomFieldValue(8, customFieldDefs[1])).toBe('8pt');
+    expect(formatCustomFieldValue(['fe', 'be'], customFieldDefs[2])).toBe('FE, BE');
+  });
+
+  it('groups display rows by assignee, status, and custom field and builds color legend', () => {
+    const cpm = calculateCriticalPath(tasks, [], DEFAULT_PROJECT_SETTINGS);
+    const rows = buildComputedRows(tasks, defaultFilter, cpm, DEFAULT_PROJECT_SETTINGS, '2026-06-04', {
+      members,
+      customFieldDefs,
+      colorBy: { kind: 'customField', fieldId: 'cf_priority' },
+    });
+
+    expect(rows[0].resolvedColor).toBe('#dc2626');
+    expect(rows[1].resolvedColor).toBe('#64748b');
+
+    const groupedByField = buildGroupedDisplayRows(
+      rows,
+      { kind: 'customField', fieldId: 'cf_priority' },
+      project
+    );
+    expect(groupedByField[0].rowKind).toBe('group');
+    expect(groupedByField.filter((r) => r.rowKind === 'group')).toHaveLength(2);
+
+    const groupedByAssignee = buildGroupedDisplayRows(rows, { kind: 'assignee' }, project);
+    expect(groupedByAssignee.filter((r) => r.rowKind === 'group')).toHaveLength(2);
+
+    const legend = buildColorLegend({ kind: 'customField', fieldId: 'cf_priority' }, project);
+    expect(legend.map((l) => l.label)).toEqual(['高', '低', '未設定']);
   });
 });

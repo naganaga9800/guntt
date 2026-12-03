@@ -10,6 +10,7 @@ import {
   IconButton,
   Input,
   NativeSelect,
+  Popover,
   SegmentedControl,
   Text,
   Tooltip,
@@ -18,13 +19,16 @@ import {
 import {
   ArrowLeft,
   ArrowRight,
+  Bookmark,
   Copy,
   Crosshair,
   Diamond,
   Filter,
   Flame,
+  Layers,
   Link2,
   ListCollapse,
+  Palette,
   Plus,
   RotateCcw,
   Rows3,
@@ -35,8 +39,17 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type { StatusFilter, ZoomLevel } from '../../domain/types';
+import type {
+  ColorByOption,
+  CustomFieldDefinition,
+  CustomFilterRule,
+  FilterOperator,
+  GroupByOption,
+  StatusFilter,
+  ZoomLevel,
+} from '../../domain/types';
 import { todayISODate } from '../../domain/dateUtils';
+import { generateId } from '../../domain/id';
 import { isFilterActive } from '../../domain/wbs';
 import { useProjectStore } from '../../store/projectStore';
 import { useUiStore } from '../../store/uiStore';
@@ -48,6 +61,36 @@ const ZOOM_OPTIONS: Array<{ value: ZoomLevel; label: string; shortLabel: string 
   { value: 'quarter', label: '四半期', shortLabel: 'Q' },
 ];
 
+const OPERATOR_LABELS: Array<{ value: FilterOperator; label: string }> = [
+  { value: 'equals', label: '一致 (=)' },
+  { value: 'not_equals', label: '不一致 (≠)' },
+  { value: 'contains', label: '含む' },
+  { value: 'gte', label: '以上 (≥)' },
+  { value: 'lte', label: '以下 (≤)' },
+  { value: 'is_empty', label: '空' },
+  { value: 'is_not_empty', label: '空でない' },
+];
+
+function encodeGroupBy(opt: GroupByOption): string {
+  return opt.kind === 'customField' ? `cf:${opt.fieldId}` : opt.kind;
+}
+
+function decodeGroupBy(raw: string): GroupByOption {
+  if (raw.startsWith('cf:')) return { kind: 'customField', fieldId: raw.slice(3) };
+  if (raw === 'assignee' || raw === 'status') return { kind: raw };
+  return { kind: 'wbs' };
+}
+
+function encodeColorBy(opt: ColorByOption): string {
+  return opt.kind === 'customField' ? `cf:${opt.fieldId}` : opt.kind;
+}
+
+function decodeColorBy(raw: string): ColorByOption {
+  if (raw.startsWith('cf:')) return { kind: 'customField', fieldId: raw.slice(3) };
+  if (raw === 'assignee' || raw === 'variance') return { kind: raw };
+  return { kind: 'task' };
+}
+
 export const Toolbar: React.FC = () => {
   const currentProject = useProjectStore((s) => s.currentProject);
   const addTask = useProjectStore((s) => s.addTask);
@@ -55,6 +98,8 @@ export const Toolbar: React.FC = () => {
   const shiftTasksBulk = useProjectStore((s) => s.shiftTasksBulk);
   const duplicateTasks = useProjectStore((s) => s.duplicateTasks);
   const deleteTasks = useProjectStore((s) => s.deleteTasks);
+  const saveViewPreset = useProjectStore((s) => s.saveViewPreset);
+  const deleteViewPreset = useProjectStore((s) => s.deleteViewPreset);
 
   const zoomLevel = useUiStore((s) => s.zoomLevel);
   const setZoomLevel = useUiStore((s) => s.setZoomLevel);
@@ -64,12 +109,21 @@ export const Toolbar: React.FC = () => {
   const toggleCriticalPath = useUiStore((s) => s.toggleCriticalPath);
   const showDependencies = useUiStore((s) => s.showDependencies);
   const toggleDependencies = useUiStore((s) => s.toggleDependencies);
+  const showBaseline = useUiStore((s) => s.showBaseline);
   const showProgressLine = useUiStore((s) => s.showProgressLine);
   const toggleProgressLine = useUiStore((s) => s.toggleProgressLine);
   const progressLineDate = useUiStore((s) => s.progressLineDate);
   const setProgressLineDate = useUiStore((s) => s.setProgressLineDate);
+  const groupBy = useUiStore((s) => s.groupBy);
+  const setGroupBy = useUiStore((s) => s.setGroupBy);
+  const colorBy = useUiStore((s) => s.colorBy);
+  const setColorBy = useUiStore((s) => s.setColorBy);
+  const applySavedView = useUiStore((s) => s.applySavedView);
   const filter = useUiStore((s) => s.filter);
   const setFilter = useUiStore((s) => s.setFilter);
+  const addCustomFilterRule = useUiStore((s) => s.addCustomFilterRule);
+  const updateCustomFilterRule = useUiStore((s) => s.updateCustomFilterRule);
+  const removeCustomFilterRule = useUiStore((s) => s.removeCustomFilterRule);
   const resetFilter = useUiStore((s) => s.resetFilter);
   const selectedTaskIds = useUiStore((s) => s.selectedTaskIds);
   const clearSelection = useUiStore((s) => s.clearSelection);
@@ -77,18 +131,264 @@ export const Toolbar: React.FC = () => {
   const setEditingCell = useUiStore((s) => s.setEditingCell);
   const setFocusedCell = useUiStore((s) => s.setFocusedCell);
   const openInspector = useUiStore((s) => s.openInspector);
+  const setActiveModal = useUiStore((s) => s.setActiveModal);
   const requestScrollToToday = useUiStore((s) => s.requestScrollToToday);
   const pushToast = useUiStore((s) => s.pushToast);
 
   const [mobilePanel, setMobilePanel] = useState<'none' | 'filter' | 'options'>('none');
+  const [newViewName, setNewViewName] = useState('');
 
   const toggleMobilePanel = (panel: 'filter' | 'options') => {
     setMobilePanel((cur) => (cur === panel ? 'none' : panel));
   };
 
   const members = currentProject?.members ?? [];
+  const customFieldDefs = currentProject?.customFieldDefs ?? [];
+  const selectCustomFields = customFieldDefs.filter(
+    (d) => (d.type === 'select' || d.type === 'multi_select') && (d.options?.length ?? 0) > 0
+  );
+  const savedViews = currentProject?.savedViews ?? [];
   const autoSchedule = currentProject?.settings.autoSchedule ?? true;
   const filtering = isFilterActive(filter);
+  const hasCustomViewStyling = groupBy.kind !== 'wbs' || colorBy.kind !== 'task';
+
+  const handleAddRule = () => {
+    const firstDef = customFieldDefs[0];
+    if (!firstDef) {
+      pushToast('先に「設定 > カスタム項目」で項目を追加してください', 'info');
+      setActiveModal('settings');
+      return;
+    }
+    const defaultVal =
+      firstDef.type === 'select' || firstDef.type === 'multi_select'
+        ? firstDef.options?.[0]?.id ?? ''
+        : firstDef.type === 'checkbox'
+          ? true
+          : '';
+    addCustomFilterRule({
+      id: generateId('flt'),
+      fieldId: firstDef.id,
+      operator: firstDef.type === 'text' ? 'contains' : 'equals',
+      value: defaultVal,
+    });
+  };
+
+  const handleSaveView = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newViewName.trim();
+    if (!name) return;
+    const saved = saveViewPreset({
+      name,
+      viewMode: 'gantt',
+      groupBy,
+      colorBy,
+      customFilters: filter.customFilters.map((r) => ({ ...r })),
+      showProgressLine,
+      showBaseline,
+    });
+    if (saved) {
+      setNewViewName('');
+      pushToast(`ビュー「${saved.name}」を保存しました`, 'success');
+    }
+  };
+
+  const renderCustomFiltersAndViews = () => (
+    <VStack gap="2.5" align="stretch">
+      {/* Custom Field Compound Filters */}
+      <VStack gap="1.5" align="stretch">
+        <Flex align="center" justify="space-between" gap="2">
+          <Text fontSize="11px" fontWeight="semibold" color="fg.muted">
+            カスタム項目フィルタ（AND 条件）
+          </Text>
+          <Button
+            size="xs"
+            variant="ghost"
+            colorScheme="indigo"
+            startIcon={<Plus size={12} />}
+            onClick={handleAddRule}
+          >
+            条件追加
+          </Button>
+        </Flex>
+
+        {customFieldDefs.length === 0 ? (
+          <Text fontSize="11px" color="fg.subtle">
+            カスタム項目がありません。「設定」から追加できます。
+          </Text>
+        ) : filter.customFilters.length === 0 ? (
+          <Text fontSize="11px" color="fg.subtle">
+            条件なし（すべてのタスクを表示）
+          </Text>
+        ) : (
+          <VStack gap="1.5" align="stretch">
+            {filter.customFilters.map((rule) => (
+              <CustomFilterRuleRow
+                key={rule.id}
+                rule={rule}
+                defs={customFieldDefs}
+                onUpdate={(patch) => updateCustomFilterRule(rule.id, patch)}
+                onRemove={() => removeCustomFilterRule(rule.id)}
+              />
+            ))}
+          </VStack>
+        )}
+      </VStack>
+
+      {/* Saved Views */}
+      <VStack
+        gap="1.5"
+        align="stretch"
+        pt="2"
+        borderTopWidth="1px"
+        borderColor="border.subtle"
+      >
+        <HStack gap="1">
+          <Bookmark size={12} />
+          <Text fontSize="11px" fontWeight="semibold" color="fg.muted">
+            保存済みビュー（フィルタ・グループ・色分け）
+          </Text>
+        </HStack>
+
+        {savedViews.length > 0 && (
+          <VStack gap="1" align="stretch" maxH="120px" overflowY="auto">
+            {savedViews.map((vw) => (
+              <Flex
+                key={vw.id}
+                align="center"
+                justify="space-between"
+                gap="1"
+                px="2"
+                py="1"
+                rounded="sm"
+                bg="bg.subtle"
+                borderWidth="1px"
+                borderColor="border.subtle"
+              >
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  flex="1"
+                  minW="0"
+                  justifyContent="flex-start"
+                  px="1"
+                  onClick={() => {
+                    applySavedView(vw);
+                    pushToast(`ビュー「${vw.name}」を適用しました`, 'info');
+                  }}
+                >
+                  <Text fontSize="xs" truncated>
+                    {vw.name}
+                  </Text>
+                </Button>
+                <IconButton
+                  size="xs"
+                  variant="ghost"
+                  colorScheme="red"
+                  flexShrink={0}
+                  aria-label="ビュー削除"
+                  icon={<Trash2 size={12} />}
+                  onClick={() => deleteViewPreset(vw.id)}
+                />
+              </Flex>
+            ))}
+          </VStack>
+        )}
+
+        <Box as="form" onSubmit={handleSaveView}>
+          <HStack gap="1">
+            <Input
+              size="xs"
+              flex="1"
+              minW="0"
+              bg="bg"
+              enterKeyHint="done"
+              fontSize={{ base: 'md', sm: 'xs' }}
+              value={newViewName}
+              onChange={(e) => setNewViewName(e.target.value)}
+              placeholder="現在の設定をビュー保存..."
+            />
+            <Button
+              type="submit"
+              size="xs"
+              colorScheme="indigo"
+              variant="subtle"
+              flexShrink={0}
+              disabled={!newViewName.trim()}
+            >
+              保存
+            </Button>
+          </HStack>
+        </Box>
+      </VStack>
+    </VStack>
+  );
+
+  const renderGroupAndColorControls = (selectSize: 'xs' | 'sm') => (
+    <VStack gap="2" align="stretch">
+      <Box>
+        <HStack gap="1" mb="1">
+          <Layers size={12} />
+          <Text fontSize="11px" fontWeight="semibold" color="fg.muted">
+            グルーピング
+          </Text>
+        </HStack>
+        <NativeSelect.Root
+          size={selectSize}
+          bg="bg"
+          value={encodeGroupBy(groupBy)}
+          onChange={(e) => setGroupBy(decodeGroupBy(e.target.value))}
+        >
+          <NativeSelect.Option value="wbs">WBS 階層（既定）</NativeSelect.Option>
+          <NativeSelect.Option value="assignee">担当者別</NativeSelect.Option>
+          <NativeSelect.Option value="status">進捗状態別</NativeSelect.Option>
+          {customFieldDefs.map((d) => (
+            <NativeSelect.Option key={d.id} value={`cf:${d.id}`}>
+              項目: {d.name}
+            </NativeSelect.Option>
+          ))}
+        </NativeSelect.Root>
+      </Box>
+
+      <Box>
+        <HStack gap="1" mb="1">
+          <Palette size={12} />
+          <Text fontSize="11px" fontWeight="semibold" color="fg.muted">
+            バー色分け（Color-by）
+          </Text>
+        </HStack>
+        <NativeSelect.Root
+          size={selectSize}
+          bg="bg"
+          value={encodeColorBy(colorBy)}
+          onChange={(e) => setColorBy(decodeColorBy(e.target.value))}
+        >
+          <NativeSelect.Option value="task">タスク個別色（既定）</NativeSelect.Option>
+          <NativeSelect.Option value="assignee">担当者カラー</NativeSelect.Option>
+          <NativeSelect.Option value="variance">予実ステータス（順調/遅延/超過）</NativeSelect.Option>
+          {selectCustomFields.map((d) => (
+            <NativeSelect.Option key={d.id} value={`cf:${d.id}`}>
+              項目: {d.name}
+            </NativeSelect.Option>
+          ))}
+        </NativeSelect.Root>
+      </Box>
+
+      {hasCustomViewStyling && (
+        <Button
+          size="xs"
+          variant="ghost"
+          colorScheme="indigo"
+          alignSelf="flex-end"
+          onClick={() => {
+            setGroupBy({ kind: 'wbs' });
+            setColorBy({ kind: 'task' });
+          }}
+        >
+          既定に戻す
+        </Button>
+      )}
+    </VStack>
+  );
 
   const handleQuickAdd = (type: 'task' | 'milestone', openSheetOnMobile = false) => {
     const afterTaskId =
@@ -164,20 +464,36 @@ export const Toolbar: React.FC = () => {
             />
           </Tooltip>
 
-          {/* Mobile Chart Options Toggle (CP / Dependencies / Auto-schedule / Milestone) */}
+          {/* Mobile Chart Options Toggle (CP / Dependencies / Auto-schedule / Group / Color / Milestone) */}
           <Tooltip content="表示・チャートオプション">
             <IconButton
               display={{ base: 'inline-flex', md: 'none' }}
               size="xs"
-              variant={mobilePanel === 'options' || showCriticalPath ? 'subtle' : 'outline'}
+              variant={
+                mobilePanel === 'options' ||
+                showCriticalPath ||
+                showProgressLine ||
+                hasCustomViewStyling
+                  ? 'subtle'
+                  : 'outline'
+              }
               colorScheme={
-                mobilePanel === 'options'
+                mobilePanel === 'options' || hasCustomViewStyling
                   ? 'indigo'
                   : showCriticalPath
                     ? 'rose'
-                    : undefined
+                    : showProgressLine
+                      ? 'amber'
+                      : undefined
               }
-              bg={mobilePanel === 'options' || showCriticalPath ? undefined : 'bg'}
+              bg={
+                mobilePanel === 'options' ||
+                showCriticalPath ||
+                showProgressLine ||
+                hasCustomViewStyling
+                  ? undefined
+                  : 'bg'
+              }
               aria-label="表示・チャートオプション"
               onClick={() => toggleMobilePanel('options')}
               icon={<SlidersHorizontal size={14} />}
@@ -333,6 +649,29 @@ export const Toolbar: React.FC = () => {
             <NativeSelect.Option value="overdue">期限超過</NativeSelect.Option>
           </NativeSelect.Root>
 
+          {/* Advanced Custom Filters & Saved Views Popover */}
+          <Popover.Root>
+            <Popover.Trigger>
+              <Button
+                size="xs"
+                variant={filter.customFilters.length > 0 ? 'subtle' : 'outline'}
+                colorScheme={filter.customFilters.length > 0 ? 'indigo' : undefined}
+                bg={filter.customFilters.length > 0 ? undefined : 'bg'}
+                startIcon={<Filter size={12} />}
+              >
+                <Text display={{ base: 'none', xl: 'inline' }}>詳細フィルタ</Text>
+                {filter.customFilters.length > 0 && (
+                  <Badge size="sm" colorScheme="indigo" variant="solid" ml="1">
+                    {filter.customFilters.length}
+                  </Badge>
+                )}
+              </Button>
+            </Popover.Trigger>
+            <Popover.Content w="360px" zIndex={60}>
+              <Popover.Body p="3">{renderCustomFiltersAndViews()}</Popover.Body>
+            </Popover.Content>
+          </Popover.Root>
+
           {filtering && (
             <Button
               size="xs"
@@ -379,6 +718,25 @@ export const Toolbar: React.FC = () => {
 
           {/* Desktop Toggles */}
           <HStack display={{ base: 'none', md: 'flex' }} gap="1">
+            {/* Grouping & Color-by Popover (Separate from Filters) */}
+            <Popover.Root>
+              <Popover.Trigger>
+                <Button
+                  size="xs"
+                  variant={hasCustomViewStyling ? 'subtle' : 'outline'}
+                  colorScheme={hasCustomViewStyling ? 'indigo' : undefined}
+                  bg={hasCustomViewStyling ? undefined : 'bg'}
+                  startIcon={<Layers size={13} />}
+                  title="グルーピング・バー色分け"
+                >
+                  <Text display={{ base: 'none', xl: 'inline' }}>表示分類</Text>
+                </Button>
+              </Popover.Trigger>
+              <Popover.Content w="270px" zIndex={60}>
+                <Popover.Body p="3">{renderGroupAndColorControls('xs')}</Popover.Body>
+              </Popover.Content>
+            </Popover.Root>
+
             <Tooltip content="イナズマ線（基準日に対する進み/遅れ）を表示">
               <Button
                 size="xs"
@@ -544,6 +902,10 @@ export const Toolbar: React.FC = () => {
                 <NativeSelect.Option value="overdue">期限超過</NativeSelect.Option>
               </NativeSelect.Root>
             </Grid>
+
+            <Box pt="1.5" borderTopWidth="1px" borderColor="border.subtle">
+              {renderCustomFiltersAndViews()}
+            </Box>
           </VStack>
         </Collapse>
 
@@ -634,6 +996,7 @@ export const Toolbar: React.FC = () => {
                 {density === 'comfortable' ? 'コンパクト表示' : '標準行高'}
               </Button>
             </HStack>
+
             {showProgressLine && (
               <HStack gap="1.5" pt="1">
                 <Text fontSize="11px" color="fg.muted" flexShrink={0}>
@@ -660,9 +1023,129 @@ export const Toolbar: React.FC = () => {
                 )}
               </HStack>
             )}
+
+            <Box pt="1.5" borderTopWidth="1px" borderColor="border.subtle">
+              {renderGroupAndColorControls('sm')}
+            </Box>
           </VStack>
         </Collapse>
       </Box>
     </Box>
+  );
+};
+
+/* --- Custom Filter Rule Row Helper --- */
+
+const CustomFilterRuleRow: React.FC<{
+  rule: CustomFilterRule;
+  defs: CustomFieldDefinition[];
+  onUpdate: (patch: Partial<CustomFilterRule>) => void;
+  onRemove: () => void;
+}> = ({ rule, defs, onUpdate, onRemove }) => {
+  const def = defs.find((d) => d.id === rule.fieldId) ?? defs[0];
+  const needsValue = rule.operator !== 'is_empty' && rule.operator !== 'is_not_empty';
+
+  return (
+    <HStack gap="1" align="center">
+      <NativeSelect.Root
+        size="xs"
+        w="92px"
+        flexShrink={0}
+        bg="bg"
+        value={rule.fieldId}
+        onChange={(e) => {
+          const nextDef = defs.find((d) => d.id === e.target.value);
+          const nextVal =
+            nextDef?.type === 'select' || nextDef?.type === 'multi_select'
+              ? nextDef.options?.[0]?.id ?? ''
+              : nextDef?.type === 'checkbox'
+                ? true
+                : '';
+          onUpdate({ fieldId: e.target.value, value: nextVal });
+        }}
+      >
+        {defs.map((d) => (
+          <NativeSelect.Option key={d.id} value={d.id}>
+            {d.name}
+          </NativeSelect.Option>
+        ))}
+      </NativeSelect.Root>
+
+      <NativeSelect.Root
+        size="xs"
+        w="84px"
+        flexShrink={0}
+        bg="bg"
+        value={rule.operator}
+        onChange={(e) => onUpdate({ operator: e.target.value as FilterOperator })}
+      >
+        {OPERATOR_LABELS.map((op) => (
+          <NativeSelect.Option key={op.value} value={op.value}>
+            {op.label}
+          </NativeSelect.Option>
+        ))}
+      </NativeSelect.Root>
+
+      {needsValue ? (
+        def?.type === 'select' || def?.type === 'multi_select' ? (
+          <NativeSelect.Root
+            size="xs"
+            flex="1"
+            minW="0"
+            bg="bg"
+            value={String(rule.value ?? '')}
+            onChange={(e) => onUpdate({ value: e.target.value })}
+          >
+            <NativeSelect.Option value="">選択...</NativeSelect.Option>
+            {(def.options ?? []).map((opt) => (
+              <NativeSelect.Option key={opt.id} value={opt.id}>
+                {opt.label}
+              </NativeSelect.Option>
+            ))}
+          </NativeSelect.Root>
+        ) : def?.type === 'checkbox' ? (
+          <NativeSelect.Root
+            size="xs"
+            flex="1"
+            minW="0"
+            bg="bg"
+            value={rule.value === true || rule.value === 'true' ? 'true' : 'false'}
+            onChange={(e) => onUpdate({ value: e.target.value === 'true' })}
+          >
+            <NativeSelect.Option value="true">チェックあり</NativeSelect.Option>
+            <NativeSelect.Option value="false">チェックなし</NativeSelect.Option>
+          </NativeSelect.Root>
+        ) : (
+          <Input
+            size="xs"
+            flex="1"
+            minW="0"
+            bg="bg"
+            type={def?.type === 'number' ? 'number' : def?.type === 'date' ? 'date' : 'text'}
+            enterKeyHint="done"
+            fontSize={{ base: 'md', sm: 'xs' }}
+            value={String(rule.value ?? '')}
+            onChange={(e) =>
+              onUpdate({
+                value: def?.type === 'number' ? Number(e.target.value) : e.target.value,
+              })
+            }
+            placeholder="値..."
+          />
+        )
+      ) : (
+        <Box flex="1" />
+      )}
+
+      <IconButton
+        size="xs"
+        variant="ghost"
+        colorScheme="red"
+        flexShrink={0}
+        aria-label="条件削除"
+        icon={<X size={12} />}
+        onClick={onRemove}
+      />
+    </HStack>
   );
 };

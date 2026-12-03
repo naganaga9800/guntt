@@ -1,6 +1,8 @@
 import {
   DEFAULT_PROJECT_SETTINGS,
   TASK_COLORS,
+  type CustomFieldDefinition,
+  type CustomFieldValue,
   type Dependency,
   type DependencyType,
   type Member,
@@ -12,6 +14,7 @@ import {
 import { isValidISODate, todayISODate } from '../domain/dateUtils';
 import { buildComputedRows, buildWbsNumberMap } from '../domain/wbs';
 import { calculateCriticalPath } from '../domain/criticalPath';
+import { formatCustomFieldValue } from '../domain/customFields';
 import { generateId } from '../domain/id';
 
 function escapeCsvCell(val: string | number): string {
@@ -49,6 +52,10 @@ export function serializeProjectToCsv(snapshot: ProjectSnapshot): string {
     else predMap.set(dep.toTaskId, [token]);
   }
 
+  const customFieldDefs = [...(project.customFieldDefs ?? [])].sort(
+    (a, b) => a.order - b.order
+  );
+
   const header = [
     'WBS',
     'タスク名',
@@ -59,6 +66,7 @@ export function serializeProjectToCsv(snapshot: ProjectSnapshot): string {
     '担当者',
     '先行タスク',
     'メモ',
+    ...customFieldDefs.map((def) => `CF:${def.name}`),
   ];
 
   const lines = [header.map(escapeCsvCell).join(',')];
@@ -69,6 +77,12 @@ export function serializeProjectToCsv(snapshot: ProjectSnapshot): string {
       .filter((v): v is string => Boolean(v))
       .join('; ');
     const preds = (predMap.get(row.task.id) ?? []).join('; ');
+    const cfCells = customFieldDefs.map((def) => {
+      const val = row.task.customFields?.[def.id];
+      if (val === undefined || val === null || val === '') return '';
+      if (Array.isArray(val) && val.length === 0) return '';
+      return formatCustomFieldValue(val, def);
+    });
     const line = [
       row.wbsNumber,
       row.task.title,
@@ -79,6 +93,7 @@ export function serializeProjectToCsv(snapshot: ProjectSnapshot): string {
       assignees,
       preds,
       row.task.notes,
+      ...cfCells,
     ];
     lines.push(line.map(escapeCsvCell).join(','));
   }
@@ -156,7 +171,8 @@ export function parseProjectFromCsv(csvText: string, projectName: string): Proje
     throw new Error('CSV にデータ行が含まれていません（ヘッダー＋1行以上必要です）。');
   }
 
-  const headers = matrix[0].map((h) => h.trim().toLowerCase());
+  const rawHeaders = matrix[0].map((h) => h.trim());
+  const headers = rawHeaders.map((h) => h.toLowerCase());
   const findCol = (patterns: string[], fallbackIdx: number) => {
     const found = headers.findIndex((h) => patterns.some((p) => h.includes(p)));
     return found >= 0 ? found : fallbackIdx;
@@ -171,6 +187,25 @@ export function parseProjectFromCsv(csvText: string, projectName: string): Proje
   const colAssignee = findCol(['担当', 'assignee', 'member'], 6);
   const colPred = findCol(['先行', 'pred', 'dep'], 7);
   const colNotes = findCol(['メモ', 'note', '備考'], 8);
+
+  const customFieldCols: Array<{ colIdx: number; def: CustomFieldDefinition }> = [];
+  rawHeaders.forEach((h, idx) => {
+    if (/^cf:/i.test(h)) {
+      const cfName = h.replace(/^cf:/i, '').trim();
+      if (!cfName) return;
+      customFieldCols.push({
+        colIdx: idx,
+        def: {
+          id: generateId('cf'),
+          name: cfName,
+          type: 'text',
+          visibleInTable: true,
+          columnWidth: 96,
+          order: customFieldCols.length,
+        },
+      });
+    }
+  });
 
   const now = Date.now();
   const projectId = generateId('proj');
@@ -235,6 +270,14 @@ export function parseProjectFromCsv(csvText: string, projectName: string): Proje
       parentId = wbsToTaskId.get(parentWbs) ?? null;
     }
 
+    const customFields: Record<string, CustomFieldValue> = {};
+    for (const cfCol of customFieldCols) {
+      const rawVal = (cols[cfCol.colIdx] ?? '').trim();
+      if (rawVal) {
+        customFields[cfCol.def.id] = rawVal;
+      }
+    }
+
     tasks.push({
       id: taskId,
       projectId,
@@ -248,6 +291,7 @@ export function parseProjectFromCsv(csvText: string, projectName: string): Proje
       assigneeIds,
       notes,
       collapsed: false,
+      customFields,
     });
 
     const predCell = (cols[colPred] ?? '').trim();
@@ -288,6 +332,8 @@ export function parseProjectFromCsv(csvText: string, projectName: string): Proje
     description: 'CSV からインポートされたプロジェクト',
     settings: { ...DEFAULT_PROJECT_SETTINGS },
     members: Array.from(membersByName.values()),
+    customFieldDefs: customFieldCols.map((c) => c.def),
+    savedViews: [],
     createdAt: now,
     updatedAt: now,
   };
